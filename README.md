@@ -233,12 +233,13 @@ Start-ScheduledTask AppHotkeys
 
 **WhatsApp:** open [web.whatsapp.com](https://web.whatsapp.com) in Chrome, then **⋮ → Cast, save and share → Install page as app**. Keep the name **WhatsApp Web**.
 
-**VS Code:** this uses VS Code's own `serve-web` command. A tiny program waits in the background, and starts the server when you open the page. CloseMeansQuit stops the server about 10 seconds after you close it (without that helper, VS Code waits 1 hour). Running it accepts the [VS Code Server license](https://aka.ms/vscode-server-license). The first opening downloads about 200 MB. For your settings and extensions, use **gear icon → Backup and Sync Settings** and sign in with GitHub.
+**VS Code:** this uses VS Code's own `serve-web` command. A tiny program waits in the background, and starts the server when you open the page. CloseMeansQuit stops the server about 10 seconds after you close it (without that helper, VS Code waits 1 hour). Running it accepts the [VS Code Server license](https://aka.ms/vscode-server-license). The first opening downloads about 200 MB. For your settings and extensions, use **gear icon → Backup and Sync Settings** and sign in with GitHub. If sign-in times out, close the window, run `Start-Process pwsh "$HOME\Tools\VSCodeWeb\fix-signin.ps1"`, then open it again.
 
 ```powershell
 $dir = "$HOME\Tools\VSCodeWeb"
 New-Item -ItemType Directory -Force $dir | Out-Null
 Copy-Item "$env:LOCALAPPDATA\Programs\Microsoft VS Code\bin\code-tunnel.exe" "$dir\code-cli.exe"
+Copy-Item .\scripts\VSCodeWeb\fix-signin.ps1 $dir   # makes GitHub sign-in work, see the notes in the file
 
 # Secret token, so that only you can open it. Never share it.
 $token = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(24)).ToLower()
@@ -248,7 +249,10 @@ $user = "$env:USERDOMAIN\$env:USERNAME"
 $arguments = "--headless `"$dir\code-cli.exe`" serve-web --host 127.0.0.1 --port 8420 --connection-token-file `"$dir\token.txt`" --accept-server-license-terms --server-data-dir `"$dir\server`" --cli-data-dir `"$dir\data`""
 $task = @{
   TaskName  = "VSCodeWeb"
-  Action    = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\conhost.exe" -Argument $arguments
+  Action    = @(
+    New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\conhost.exe" -Argument "--headless `"C:\Program Files\PowerShell\7\pwsh.exe`" -NoProfile -ExecutionPolicy Bypass -File `"$dir\fix-signin.ps1`""
+    New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\conhost.exe" -Argument $arguments
+  )
   Trigger   = New-ScheduledTaskTrigger -AtLogOn -User $user
   Principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
   Settings  = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit 0
