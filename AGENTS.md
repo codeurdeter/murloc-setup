@@ -69,7 +69,9 @@ This file (`C:\Users\basto\AGENTS.md`) is the **single source of truth** shared 
   - `CStatesCtrl=Enabled` (lower idle heat/fans; activates after reboot)
   - `SpeedShift=Enabled` (faster CPU speed changes; activates after reboot)
   - `PowerWarn=Disabled` (no slow-charger warning at startup)
+  - `FanSpeed=Auto` (was forced to High)
   - No "power on when lid opens" option on this model
+  - **`SecureBoot=Disabled` (found this way on 2026-12-17). Do NOT just enable it:** the Windows boot manager is signed by `Windows Production PCA 2026`, which was not found in the BIOS `db` or `dbDefault` keys, and BitLocker is on, so the PC may not boot. Get the certificate into `db` first (Dell BIOS or Windows update) and make sure the user has the BitLocker recovery key
 - **Close Means Quit:** `C:\Users\basto\Tools\CloseMeansQuit\CloseMeansQuit.ps1` (scheduled task `CloseMeansQuit`, at logon, no admin) fully quits Steam, WhatsApp and Battle.net when their window is closed; Steam and Battle.net wait while a game runs
 - **Discord:** closing the window quits it (`%APPDATA%\discord\settings.json`, `MINIMIZE_TO_TRAY = false`)
 - **Lid:** closing it hibernates, on battery and plugged in (`powercfg` `LIDACTION = 2`, hibernation on)

@@ -1,18 +1,34 @@
 # Murloc Setup
 
-How to bring a fresh **Windows 11 Pro** install to the same state as my PC (Dell Latitude 5400, i5-8365U, 16 GB RAM).
+Brings a fresh **Windows 11 Pro** install to the same state as my PC: a Dell Latitude 5400 (i5-8365U, 16 GB RAM).
 
-Run everything in **PowerShell 7**, top to bottom. Blocks marked 🛡️ need an **Administrator** window. [`AGENTS.md`](./AGENTS.md) holds the exact current state and the rules for AI agents.
+## Before you start
 
-1. [Apps](#1-apps)
-2. [Remove bloat](#2-remove-bloat)
-3. [Windows settings](#3-windows-settings)
-4. [Taskbar and tray](#4-taskbar-and-tray)
-5. [Background tools](#5-background-tools)
-6. [Dell BIOS](#6-dell-bios)
-7. [WSL, Docker and Android](#7-wsl-docker-and-android)
-8. [AI tools](#8-ai-tools)
-9. [Browser](#9-browser)
+- Use **PowerShell 7**, and go from top to bottom.
+- 🛡️ means the block needs an **Administrator** window.
+- **Save your BitLocker recovery key** before touching the BIOS. In an admin window, run `manage-bde -protectors -get C:` and keep the 48-digit password somewhere other than this PC.
+
+```powershell
+winget install --id Microsoft.PowerShell -e
+winget install --id Git.Git -e
+# Open a new PowerShell 7 window, then:
+git clone https://github.com/codeurdeter/murloc-setup "$HOME\murloc-setup"
+cd "$HOME\murloc-setup"
+```
+
+| Step | What |
+|---|---|
+| [1](#1-apps) | Apps |
+| [2](#2-remove-bloat) | Remove bloat |
+| [3](#3-windows-settings) | Windows settings: desktop, keyboard, lid, touchpad |
+| [4](#4-taskbar-and-tray) | Taskbar and tray |
+| [5](#5-background-tools) | Fan switcher and "close means quit" |
+| [6](#6-dell-bios) | Dell BIOS |
+| [7](#7-wsl-docker-and-android) | WSL, Docker, Android |
+| [8](#8-ai-tools) | AI tools |
+| [9](#9-browser) | Browser |
+
+For AI agents: [`AGENTS.md`](./AGENTS.md) has the exact current state and the rules to follow.
 
 ---
 
@@ -25,8 +41,7 @@ $apps = @(
   "EpicGames.EpicGamesLauncher", "Roblox.Roblox", "osk.tetr", "ppy.osu",
   "HearthSim.HearthstoneDeckTracker", "Google.PlayGames", "Discord.Discord",
   # Dev
-  "Microsoft.PowerShell", "Microsoft.VisualStudioCode", "GodotEngine.GodotEngine",
-  "Git.Git", "GitHub.cli", "astral-sh.uv",
+  "Microsoft.VisualStudioCode", "GodotEngine.GodotEngine", "GitHub.cli", "astral-sh.uv",
   # AI
   "Anthropic.ClaudeCode", "OpenAI.Codex", "Google.AntigravityCLI",
   # Utilities
@@ -40,9 +55,15 @@ foreach ($id in $apps) {
 # Battle.net needs an install folder
 winget install --id Blizzard.BattleNet -e -l "C:\Program Files (x86)\Battle.net" --accept-package-agreements --accept-source-agreements
 
-# WhatsApp (Microsoft Store)
+# WhatsApp comes from the Microsoft Store
 winget install --id 9NKSQGP7F2NH -s msstore --accept-package-agreements --accept-source-agreements
 ```
+
+Then, inside the apps:
+
+- **Discord:** Settings → Windows Settings → turn off **Minimize to Tray**, so closing it quits it.
+- **PowerToys:** turn off Awake, Command Palette and Always On Top.
+- **VS Code:** add `"chat.disableAIFeatures": true` to `settings.json` to remove the built-in AI chat.
 
 ## 2. Remove bloat
 
@@ -53,13 +74,14 @@ $od = Get-ChildItem "$env:LOCALAPPDATA\Microsoft\OneDrive\*\OneDriveSetup.exe" |
 if ($od) { Start-Process $od.FullName -ArgumentList "/uninstall" -Wait }
 ```
 
-By hand, in **Settings → Apps → Installed apps**:
-- Microsoft Edge (can only be removed in the EU). **Keep Edge WebView2 Runtime**, other apps need it.
-- Clipchamp, Bing News, Bing Weather, Solitaire, Outlook, To Do, Feedback Hub, Teams.
+Uninstall the rest in **Settings → Apps → Installed apps**:
+
+- Clipchamp, Bing News, Bing Weather, Solitaire, Outlook, To Do, Feedback Hub, Teams
+- Microsoft Edge (only possible in the EU). **Keep Edge WebView2 Runtime**, because other apps need it.
 
 ## 3. Windows settings
 
-Run this helper first. Sections 3 and 4 both use it.
+Run this helper first. Steps 3 and 4 both use it, so stay in the same window.
 
 ```powershell
 function Set-Reg($Path, $Name, $Value, $Type = "DWord") {
@@ -83,16 +105,18 @@ Set-Reg $adv Start_TrackProgs 0  # no app tracking in Start
 reg add "HKCU\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32" /f /ve
 ```
 
-### 🛡️ Caps Lock as Ctrl (after a reboot)
+### 🛡️ Caps Lock as Ctrl
+
+Works after a reboot. To undo it, delete the `Scancode Map` value and reboot.
 
 ```powershell
 Set-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\Keyboard Layout" "Scancode Map" `
   ([byte[]](0,0,0,0, 0,0,0,0, 2,0,0,0, 0x1D,0,0x3A,0, 0,0,0,0)) -Type Binary
 ```
 
-To undo it, delete the `Scancode Map` value and reboot.
-
 ### 🛡️ Hibernate when the lid closes
+
+This laptop can't turn itself on when the lid opens, so press the power button to resume.
 
 ```powershell
 powercfg /hibernate on
@@ -101,43 +125,21 @@ powercfg /setdcvalueindex SCHEME_CURRENT SUB_BUTTONS LIDACTION 2
 powercfg /setactive SCHEME_CURRENT
 ```
 
-### Touchpad: turn off natural scrolling
+### Touchpad
 
-```powershell
-Add-Type -TypeDefinition @"
-using System;
-using System.Runtime.InteropServices;
-public class TouchpadSet {
-    [StructLayout(LayoutKind.Sequential)]
-    public struct TOUCHPAD_PARAMETERS_V1 {
-        public uint versionNumber, maxSupportedContacts, legacyTouchpadFeatures;
-        public uint flags1, flags2, sensitivityLevel, cursorSpeed;
-        public uint feedbackIntensity, clickForceSensitivity;
-        public uint rightClickZoneWidth, rightClickZoneHeight;
-    }
-    [DllImport("user32.dll", SetLastError = true)]
-    public static extern bool SystemParametersInfo(uint uiAction, uint uiParam, ref TOUCHPAD_PARAMETERS_V1 pvParam, uint fWinIni);
-}
-"@
-$tp = New-Object TouchpadSet+TOUCHPAD_PARAMETERS_V1
-$tp.versionNumber = 1
-$size = [System.Runtime.InteropServices.Marshal]::SizeOf($tp)
-[TouchpadSet]::SystemParametersInfo(0x00AE, $size, [ref]$tp, 0) | Out-Null
-$tp.flags2 = $tp.flags2 -bor 0x200
-[TouchpadSet]::SystemParametersInfo(0x00AF, $size, [ref]$tp, 3) | Out-Null
-```
+In **Settings → Bluetooth & devices → Touchpad → Scroll & zoom**, set the scrolling direction to **Down motion scrolls down**.
 
 ## 4. Taskbar and tray
 
-Open each app once first, so Windows knows its tray icon. Uses `Set-Reg`, `$cv` and `$adv` from section 3.
+Open each app once first, so Windows knows its tray icon.
 
 ```powershell
-Set-Reg $adv TaskbarAl 0               # icons at the start, not centered
-Set-Reg $adv TaskbarGlomLevel 0        # no app names (2 = separate windows, with names)
+Set-Reg $adv TaskbarAl 0                      # icons at the start, not centered
+Set-Reg $adv TaskbarGlomLevel 0               # no app names (2 = separate windows, with names)
 Set-Reg $adv MMTaskbarGlomLevel 0
-Set-Reg $adv TaskbarSd 0               # no "Show desktop" corner
-Set-Reg $adv TaskbarMn 0               # no Chat
-Set-Reg $adv ShowCopilotButton 0       # no Copilot
+Set-Reg $adv TaskbarSd 0                      # no "Show desktop" corner
+Set-Reg $adv TaskbarMn 0                      # no Chat
+Set-Reg $adv ShowCopilotButton 0              # no Copilot
 Set-Reg "$cv\Search" SearchboxTaskbarMode 0   # no search box
 
 # Show tray icons, except these. With the ^ menu off, hidden icons disappear completely.
@@ -150,7 +152,7 @@ Get-ChildItem "HKCU:\Control Panel\NotifyIconSettings" | ForEach-Object {
 Set-Reg "HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\TrayNotify" SystemTrayChevronVisibility 0
 Set-Reg "HKCU:\Control Panel\Bluetooth" "Notification Area Icon" 0
 
-Stop-Process -Name explorer -Force     # apply now
+Stop-Process -Name explorer -Force            # apply now
 ```
 
 🛡️ Remove the Windows Security icon (the antivirus stays on):
@@ -160,27 +162,28 @@ Set-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Start
   ([byte[]](3,0,0,0,0,0,0,0,0,0,0,0)) -Type Binary
 ```
 
-Turn off the apps you don't want at login in **Task Manager → Startup apps**. Here: EA app, Battle.net, Riot Client, Steam and Discord.
+In **Task Manager → Startup apps**, turn off EA app, Battle.net, Riot Client, Steam and Discord.
 
 ## 5. Background tools
 
-Both start at login. The `LaunchHidden.vbs` files contain the path `C:\Users\basto\...`, so change it if your username is different.
+| Tool | What it does |
+|---|---|
+| [DellThermalTray](./scripts/DellThermalTray) | Tray icon to switch the Dell fan mode: **Q**uiet, **O**ptimized, **U**ltra Performance or **C**ool |
+| [CloseMeansQuit](./scripts/CloseMeansQuit) | Closing Steam, Battle.net or WhatsApp really quits it. Steam and Battle.net wait while a game is running. |
 
-| Tool | What it does | Copy to |
-|---|---|---|
-| [`ThermalTray.ps1`](./scripts/ThermalTray.ps1) + [`LaunchHidden.vbs`](./scripts/LaunchHidden.vbs) | Tray icon to switch Dell fan mode: **Q**uiet, **O**ptimized, **U**ltra, **C**ool | `%USERPROFILE%\Tools\DellThermalTray\` |
-| [`CloseMeansQuit`](./scripts/CloseMeansQuit) | Closing the Steam, WhatsApp or Battle.net window fully quits the app (Steam and Battle.net wait while a game is running) | `%USERPROFILE%\Tools\CloseMeansQuit\` |
-
-🛡️ Register them once:
+🛡️ Install both and start them at login. Run this from the repo folder. The fan switcher also needs `Dell.CommandConfigure` from step 1.
 
 ```powershell
+New-Item -ItemType Directory -Force "$HOME\Tools" | Out-Null
+Copy-Item .\scripts\DellThermalTray, .\scripts\CloseMeansQuit "$HOME\Tools" -Recurse -Force
+
 $user     = "$env:USERDOMAIN\$env:USERNAME"
 $trigger  = New-ScheduledTaskTrigger -AtLogOn -User $user
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit 0
 
 # Only the fan switcher needs admin rights
 foreach ($t in @{ Name = "DellThermalTray"; Level = "Highest" }, @{ Name = "CloseMeansQuit"; Level = "Limited" }) {
-  $action    = New-ScheduledTaskAction -Execute wscript.exe -Argument "`"$env:USERPROFILE\Tools\$($t.Name)\LaunchHidden.vbs`""
+  $action    = New-ScheduledTaskAction -Execute wscript.exe -Argument "`"$HOME\Tools\$($t.Name)\LaunchHidden.vbs`""
   $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel $t.Level
   Register-ScheduledTask $t.Name -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force
   Start-ScheduledTask $t.Name
@@ -189,22 +192,35 @@ foreach ($t in @{ Name = "DellThermalTray"; Level = "Highest" }, @{ Name = "Clos
 
 ## 6. Dell BIOS
 
-🛡️ Needs `Dell.CommandConfigure` from section 1. Reboot afterwards.
+🛡️ Reboot afterwards.
 
 ```powershell
 $cctk = "C:\Program Files (x86)\Dell\Command Configure\X86_64\cctk.exe"
+
+# Keyboard
 & $cctk --FnLock=Enable                        # media keys first, Fn for F1-F12
 & $cctk --FnLockMode=DisableStandard
-& $cctk --PrimaryBattChargeCfg=Custom:50-80    # battery lasts more years
-& $cctk --Virtualization=Enable                # for WSL and Android
-& $cctk --VtForDirectIo=Enabled
+
+# Battery and startup
+& $cctk --PrimaryBattChargeCfg=Custom:50-80    # charge between 50% and 80% to protect the battery
+& $cctk --PowerWarn=Disabled                   # no slow-charger warning
 & $cctk --Fastboot=Minimal
-& $cctk --CStatesCtrl=Enabled                  # cooler and quieter when idle
+
+# Performance, heat and noise
 & $cctk --SpeedShift=Enabled                   # CPU changes speed faster
-& $cctk --PowerWarn=Disabled                   # no slow-charger warning at startup
+& $cctk --CStatesCtrl=Enabled                  # cooler when idle
+& $cctk --FanSpeed=Auto                        # never force the fan to High
+
+# Needed by WSL and Android
+& $cctk --Virtualization=Enable
+& $cctk --VtForDirectIo=Enabled
 ```
 
-> Keep **Secure Boot** and **TPM 2.0** on. Windows 11 and League of Legends (Vanguard) need them.
+### Secure Boot
+
+League of Legends (Vanguard) can require **Secure Boot** and **TPM 2.0** on Windows 11. Check Secure Boot in an admin window with `Confirm-SecureBootUEFI`.
+
+> ⚠️ If it says `False`, don't just turn it on. The BIOS must trust the certificate that signed the Windows boot manager, or the PC won't start. Save the BitLocker key and check the certificates first.
 
 ## 7. WSL, Docker and Android
 
@@ -216,23 +232,27 @@ wsl --install -d kali-linux
 
 ### Docker, without Docker Desktop
 
-Docker Engine runs in its own Debian distro named `docker`:
+Docker runs in its own Debian distro named `docker`. Run this from the repo folder:
 
 ```powershell
-wsl --install -d Debian --name docker
+wsl --install -d Debian --name docker --no-launch
+wsl -d docker -u root -- bash ./scripts/docker-setup.sh $env:USERNAME.ToLower()
+wsl --terminate docker
+wsl -d docker docker run --rm hello-world
 ```
 
-Create the Linux user when asked, then:
+Use it with `wsl -d docker`, and keep that window open while containers are running.
 
-1. Inside the distro, follow the [official Debian guide](https://docs.docker.com/engine/install/debian/#install-using-the-repository).
-2. Run `sudo usermod -aG docker $USER`.
-3. Check that `/etc/wsl.conf` contains `systemd=true` under `[boot]`.
-4. Back in PowerShell, run `wsl --terminate docker`, then test it with `wsl -d docker docker run --rm hello-world`.
+| Manage WSL | Command |
+|---|---|
+| See what's running | `wsl -l -v` |
+| Stop one distro | `wsl --terminate docker` |
+| Stop everything | `wsl --shutdown` |
 
 ### Android (WSABuilds)
 
 1. Download the Windows 11 x64 `GApps-13.0-NoAmazon` build from [WSABuilds](https://github.com/MustardChef/WSABuilds/releases) (tested with LTS 8, `2407.40000.4.0`).
-2. Extract it to a permanent folder such as `%USERPROFILE%\Tools\WSA\`.
+2. Extract it to a permanent folder, such as `%USERPROFILE%\Tools\WSA\`.
 3. Run `Run.bat`.
 
 ## 8. AI tools
@@ -242,8 +262,8 @@ Create the Linux user when asked, then:
 ```powershell
 uv tool install windows-mcp
 uv tool update-shell
-claude mcp add -s user windows-mcp -- "$env:USERPROFILE\.local\bin\windows-mcp.exe" serve
-codex mcp add windows-mcp -- "$env:USERPROFILE\.local\bin\windows-mcp.exe" serve
+claude mcp add -s user windows-mcp -- "$HOME\.local\bin\windows-mcp.exe" serve
+codex mcp add windows-mcp -- "$HOME\.local\bin\windows-mcp.exe" serve
 ```
 
 For Antigravity, put this in `%USERPROFILE%\.gemini\config\mcp_config.json`:
@@ -256,13 +276,11 @@ For Antigravity, put this in `%USERPROFILE%\.gemini\config\mcp_config.json`:
 }
 ```
 
-**Shared rules:** copy [`AGENTS.md`](./AGENTS.md) to `%USERPROFILE%\AGENTS.md` and make each CLI's global rules file point to it.
-
-**VS Code:** the built-in AI chat is off, with `"chat.disableAIFeatures": true` in `settings.json`.
+**Shared rules:** copy [`AGENTS.md`](./AGENTS.md) to `%USERPROFILE%\AGENTS.md`, then make each CLI's global rules file point to it.
 
 ## 9. Browser
 
 - **Web apps:** open Gmail, Google Photos or Google Maps in Chrome, then `⋮` → **Cast, save, and share** → **Install page as app**.
-- **Userscripts:** install [Tampermonkey](https://chromewebstore.google.com/detail/tampermonkey/dhdgffkkebhmkfjojejmpbldmpobfkfo), turn on **Allow User Scripts** in its extension details, then install:
+- **Userscripts:** install [Tampermonkey](https://chromewebstore.google.com/detail/tampermonkey/dhdgffkkebhmkfjojejmpbldmpobfkfo) and turn on **Allow User Scripts** in its extension details. Then install:
   - [Gmail dark window bar](https://raw.githubusercontent.com/codeurdeter/murloc-setup/main/scripts/gmail-dark-titlebar.user.js)
   - [JVChat Premium](https://github.com/Rand0max/jvchat-fork/raw/refs/heads/master/JVChat_Premium.user.js) for the jeuxvideo.com forums
