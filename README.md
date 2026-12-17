@@ -77,7 +77,7 @@ if ($od) { Start-Process $od.FullName -ArgumentList "/uninstall" -Wait }
 
 Uninstall the rest in **Settings → Apps → Installed apps**:
 
-- Clipchamp, Bing News, Bing Weather, Solitaire, Outlook, To Do, Feedback Hub, Teams, Xbox Game Bar
+- Clipchamp, Bing News, Bing Weather, Solitaire, Outlook, To Do, Feedback Hub, Teams, Xbox Game Bar, Game Speech Window, Dell Free Fall Data Protection (useless with an SSD)
 - Microsoft Edge (only possible in the EU). **Keep Edge WebView2 Runtime**, because other apps need it.
 
 ## 3. Windows settings
