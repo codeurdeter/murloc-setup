@@ -22,6 +22,8 @@ using System.Runtime.InteropServices;
 public class IconHelper {
     [DllImport("user32.dll", CharSet = CharSet.Auto)]
     public static extern bool DestroyIcon(IntPtr handle);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern IntPtr FindWindow(string className, string windowName);
 }
 "@
 
@@ -213,6 +215,27 @@ $pollTimer.Add_Tick({
         Set-MenuEnabled $true
     }
 })
+
+# Re-add the icon after the taskbar (re)starts. At logon the tray may not be ready yet,
+# and an elevated process does not get Explorer's "TaskbarCreated" message.
+$script:trayHwnd = [IntPtr]::Zero
+$script:trayTicks = 0
+$trayTimer = New-Object System.Windows.Forms.Timer
+$trayTimer.Interval = 5000
+$trayTimer.Add_Tick({
+    $h = [IconHelper]::FindWindow("Shell_TrayWnd", $null)
+    if ($h -ne $script:trayHwnd) {
+        $script:trayHwnd = $h
+        $script:trayTicks = 0
+    }
+    if ($h -eq [IntPtr]::Zero -or $script:trayTicks -gt 6) { return }
+    $script:trayTicks++
+    if ($script:trayTicks -eq 2 -or $script:trayTicks -eq 6) {
+        $notifyIcon.Visible = $false
+        $notifyIcon.Visible = $true
+    }
+})
+$trayTimer.Start()
 
 # Initial read on startup
 Start-CctkCommand "--ThermalManagement" $null
