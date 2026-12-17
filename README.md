@@ -22,7 +22,7 @@ cd "$HOME\murloc-setup"
 | [2](#2-remove-bloat) | Remove bloat |
 | [3](#3-windows-settings) | Windows settings: desktop, keyboard, lid, touchpad |
 | [4](#4-taskbar-and-tray) | Taskbar and tray |
-| [5](#5-background-tools) | Fan switcher and "close means quit" |
+| [5](#5-background-tools) | Fan switcher, "close means quit" and app shortcuts |
 | [6](#6-dell-bios) | Dell BIOS |
 | [7](#7-wsl-docker-and-android) | WSL, Docker, Android |
 | [8](#8-ai-tools) | AI tools |
@@ -170,12 +170,13 @@ In **Task Manager → Startup apps**, turn off EA app, Battle.net, Riot Client, 
 |---|---|
 | [DellThermalTray](./scripts/DellThermalTray) | Tray icon to switch the Dell fan mode: **Q**uiet, **O**ptimized, **U**ltra Performance or **C**ool |
 | [CloseMeansQuit](./scripts/CloseMeansQuit) | Closing Steam, Battle.net or WhatsApp really quits it. Steam and Battle.net wait while a game is running. |
+| [AppHotkeys](./scripts/AppHotkeys) | `Win + 1` File Explorer, `Win + 2` Chrome, `Win + 3` VS Code, whatever the taskbar order |
 
-🛡️ Install both and start them at login. Run this from the repo folder. The fan switcher also needs `Dell.CommandConfigure` from step 1.
+🛡️ Install all three and start them at login. Run this from the repo folder. The fan switcher also needs `Dell.CommandConfigure` from step 1.
 
 ```powershell
 New-Item -ItemType Directory -Force "$HOME\Tools" | Out-Null
-Copy-Item .\scripts\DellThermalTray, .\scripts\CloseMeansQuit "$HOME\Tools" -Recurse -Force
+Copy-Item .\scripts\DellThermalTray, .\scripts\CloseMeansQuit, .\scripts\AppHotkeys "$HOME\Tools" -Recurse -Force
 
 $user     = "$env:USERDOMAIN\$env:USERNAME"
 $trigger  = New-ScheduledTaskTrigger -AtLogOn -User $user
@@ -188,6 +189,16 @@ foreach ($t in @{ Name = "DellThermalTray"; Level = "Highest" }, @{ Name = "Clos
   Register-ScheduledTask $t.Name -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force
   Start-ScheduledTask $t.Name
 }
+
+# App shortcuts: build the small program, then make Explorer release Win+1, 2 and 3
+$dir = "$HOME\Tools\AppHotkeys"
+powershell.exe -NoProfile -Command "Add-Type -Path '$dir\AppHotkeys.cs' -OutputAssembly '$dir\AppHotkeys.exe' -OutputType WindowsApplication"
+Set-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" DisabledHotkeys "123"
+Stop-Process -Name explorer -Force
+Start-Sleep 5
+$principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
+Register-ScheduledTask AppHotkeys -Action (New-ScheduledTaskAction -Execute "$dir\AppHotkeys.exe") -Trigger $trigger -Principal $principal -Settings $settings -Force
+Start-ScheduledTask AppHotkeys
 ```
 
 ## 6. Dell BIOS
