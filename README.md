@@ -132,7 +132,7 @@ Set-Reg $adv ShowCopilotButton 0       # no Copilot
 Set-Reg "$cv\Search" SearchboxTaskbarMode 0   # no search box
 
 # Show tray icons, except these. With the ^ menu off, hidden icons disappear completely.
-$hide = 'WhatsApp|PhoneExperienceHost|GoogleDriveFS|\\steam\.exe|SecurityHealthSystray|explorer\.exe|MoNotificationUx'
+$hide = 'WhatsApp|PhoneExperienceHost|GoogleDriveFS|\\steam\.exe|\\Battle\.net\.exe|SecurityHealthSystray|explorer\.exe|MoNotificationUx'
 Set-Reg "$cv\Explorer" EnableAutoTray 0
 Get-ChildItem "HKCU:\Control Panel\NotifyIconSettings" | ForEach-Object {
   $show = (Get-ItemProperty $_.PSPath).ExecutablePath -notmatch $hide
@@ -160,7 +160,7 @@ Both start at login. The `LaunchHidden.vbs` files contain the path `C:\Users\bas
 | Tool | What it does | Copy to |
 |---|---|---|
 | [`ThermalTray.ps1`](./scripts/ThermalTray.ps1) + [`LaunchHidden.vbs`](./scripts/LaunchHidden.vbs) | Tray icon to switch Dell fan mode: **Q**uiet, **O**ptimized, **U**ltra, **C**ool | `%USERPROFILE%\Tools\DellThermalTray\` |
-| [`CloseMeansQuit`](./scripts/CloseMeansQuit) | Closing the Steam or WhatsApp window fully quits the app (Steam waits while a game is running) | `%USERPROFILE%\Tools\CloseMeansQuit\` |
+| [`CloseMeansQuit`](./scripts/CloseMeansQuit) | Closing the Steam, WhatsApp or Battle.net window fully quits the app (Steam and Battle.net wait while a game is running) | `%USERPROFILE%\Tools\CloseMeansQuit\` |
 
 🛡️ Register them once:
 
