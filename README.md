@@ -92,6 +92,15 @@ Set-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\Keyboard Layout" "Scanc
 
 To undo it, delete the `Scancode Map` value and reboot.
 
+### 🛡️ Hibernate when the lid closes
+
+```powershell
+powercfg /hibernate on
+powercfg /setacvalueindex SCHEME_CURRENT SUB_BUTTONS LIDACTION 2
+powercfg /setdcvalueindex SCHEME_CURRENT SUB_BUTTONS LIDACTION 2
+powercfg /setactive SCHEME_CURRENT
+```
+
 ### Touchpad: turn off natural scrolling
 
 ```powershell
@@ -132,7 +141,7 @@ Set-Reg $adv ShowCopilotButton 0       # no Copilot
 Set-Reg "$cv\Search" SearchboxTaskbarMode 0   # no search box
 
 # Show tray icons, except these. With the ^ menu off, hidden icons disappear completely.
-$hide = 'WhatsApp|PhoneExperienceHost|GoogleDriveFS|\\steam\.exe|\\Battle\.net\.exe|SecurityHealthSystray|explorer\.exe|MoNotificationUx'
+$hide = 'WhatsApp|PhoneExperienceHost|GoogleDriveFS|\\steam\.exe|\\Battle\.net\.exe|\\Discord\.exe|SecurityHealthSystray|explorer\.exe|MoNotificationUx'
 Set-Reg "$cv\Explorer" EnableAutoTray 0
 Get-ChildItem "HKCU:\Control Panel\NotifyIconSettings" | ForEach-Object {
   $show = (Get-ItemProperty $_.PSPath).ExecutablePath -notmatch $hide
