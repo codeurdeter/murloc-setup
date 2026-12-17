@@ -129,9 +129,20 @@ powercfg /setactive SCHEME_CURRENT
 
 In **Settings → Bluetooth & devices → Mouse**, set **Mouse pointer speed** to 17.
 
+### SSH server (optional)
+
+🛡️ Lets you connect to this PC from another device, on networks marked **Private** only. The install can take 10 minutes or more.
+
+```powershell
+Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0
+Set-NetFirewallRule -Name OpenSSH-Server-In-TCP -Profile Private -Enabled True
+Set-Service sshd -StartupType Automatic
+Start-Service sshd
+```
+
 ### Touchpad
 
-In **Settings → Bluetooth & devices → Touchpad → Scroll & zoom**, set the scrolling direction to **Down motion scrolls down**.
+In **Settings → Bluetooth & devices → Touchpad → Scroll & zoom**, set the scrolling direction to **Down motion scrolls down**. Under **Touchpad**, set **Cursor speed** to 17.
 
 ## 4. Taskbar and tray
 
@@ -141,6 +152,7 @@ Open each app once first, so Windows knows its tray icon.
 Set-Reg $adv TaskbarAl 0                      # icons at the start, not centered
 Set-Reg $adv TaskbarGlomLevel 0               # no app names (2 = separate windows, with names)
 Set-Reg $adv MMTaskbarGlomLevel 0
+Set-Reg $adv IconSizePreference 1             # never shrink the icons
 Set-Reg $adv TaskbarSd 0                      # no "Show desktop" corner
 Set-Reg $adv TaskbarMn 0                      # no Chat
 Set-Reg $adv ShowCopilotButton 0              # no Copilot
