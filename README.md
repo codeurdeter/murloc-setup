@@ -127,7 +127,7 @@ powercfg /setactive SCHEME_CURRENT
 
 ### Mouse speed
 
-In **Settings → Bluetooth & devices → Mouse**, set **Mouse pointer speed** to 14.
+In **Settings → Bluetooth & devices → Mouse**, set **Mouse pointer speed** to 17.
 
 ### Touchpad
 
