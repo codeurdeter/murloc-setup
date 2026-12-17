@@ -56,6 +56,7 @@ This file (`C:\Users\basto\AGENTS.md`) is the **single source of truth** shared 
 - **Touchpad:** Precision Touchpad natural scrolling disabled (`Down motion scrolls down` via `SPI_SETTOUCHPADPARAMETERS`)
 - **Taskbar:** Left-aligned (`TaskbarAl = 0`), app names hidden / buttons combined per app (`TaskbarGlomLevel = 0`, `MMTaskbarGlomLevel = 0`; natively `2` = separate windows but always shows labels), Search box hidden (`SearchboxTaskbarMode = 0`), Chat & Copilot hidden (`TaskbarMn = 0`, `ShowCopilotButton = 0`), "Show desktop" corner disabled (`TaskbarSd = 0`), useful tray icons shown (`EnableAutoTray = 0`, `NotifyIconSettings\*\IsPromoted = 1`, ordered via `UIOrderList`) except Steam, Battle.net, Discord, WhatsApp, Phone Link & Google Drive (`IsPromoted = 0`), `^` menu removed (`TrayNotify\SystemTrayChevronVisibility = 0`) so hidden icons disappear completely
 - **Keyboard:** Caps Lock acts as Left Ctrl (`HKLM\SYSTEM\CurrentControlSet\Control\Keyboard Layout\Scancode Map`; delete the value and reboot to undo)
+- **Mouse:** pointer speed 14 of 20 (`HKCU:\Control Panel\Mouse\MouseSensitivity`)
 - **App shortcuts:** `Win+1` File Explorer, `Win+2` Chrome, `Win+3` VS Code, independent of the taskbar order (`C:\Users\basto\Tools\AppHotkeys\AppHotkeys.exe`, built from `AppHotkeys.cs`, scheduled task `AppHotkeys` at logon; Explorer releases the keys via `Explorer\Advanced\DisabledHotkeys = "123"`). **Do not reorder the user's taskbar icons**
 - **Userscripts:** Gmail dark window bar in `murloc-setup/scripts/gmail-dark-titlebar.user.js` (needs Tampermonkey)
 - **Desktop & File Explorer:** Desktop icons hidden (`HideIcons = 1`), classic Windows right-click menu enabled (`{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}`), file extensions shown (`HideFileExt = 0`), hidden files shown (`Hidden = 1`)
@@ -71,6 +72,7 @@ This file (`C:\Users\basto\AGENTS.md`) is the **single source of truth** shared 
   - `SpeedShift=Enabled` (faster CPU speed changes; activates after reboot)
   - `PowerWarn=Disabled` (no slow-charger warning at startup)
   - `FanSpeed=Auto` (was forced to High)
+  - `UefiNwStack=Disabled`, `EmbNic1=Enabled` (no network boot)
   - No "power on when lid opens" option on this model
   - **`SecureBoot=Disabled` (found this way on 2026-12-17). Do NOT just enable it:** the Windows boot manager is signed by `Windows Production PCA 2026`, which was not found in the BIOS `db` or `dbDefault` keys, and BitLocker is on, so the PC may not boot. Get the certificate into `db` first (Dell BIOS or Windows update) and make sure the user has the BitLocker recovery key
 - **Close Means Quit:** `C:\Users\basto\Tools\CloseMeansQuit\CloseMeansQuit.ps1` (scheduled task `CloseMeansQuit`, at logon, no admin) fully quits Steam, WhatsApp and Battle.net when their window is closed; Steam and Battle.net wait while a game runs

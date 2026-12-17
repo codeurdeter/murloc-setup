@@ -125,6 +125,10 @@ powercfg /setdcvalueindex SCHEME_CURRENT SUB_BUTTONS LIDACTION 2
 powercfg /setactive SCHEME_CURRENT
 ```
 
+### Mouse speed
+
+In **Settings → Bluetooth & devices → Mouse**, set **Mouse pointer speed** to 14.
+
 ### Touchpad
 
 In **Settings → Bluetooth & devices → Touchpad → Scroll & zoom**, set the scrolling direction to **Down motion scrolls down**.
@@ -216,6 +220,8 @@ $cctk = "C:\Program Files (x86)\Dell\Command Configure\X86_64\cctk.exe"
 & $cctk --PrimaryBattChargeCfg=Custom:50-80    # charge between 50% and 80% to protect the battery
 & $cctk --PowerWarn=Disabled                   # no slow-charger warning
 & $cctk --Fastboot=Minimal
+& $cctk --UefiNwStack=Disabled                 # no network boot
+& $cctk --EmbNic1=Enabled                      # network card on, without network boot
 
 # Performance, heat and noise
 & $cctk --SpeedShift=Enabled                   # CPU changes speed faster
