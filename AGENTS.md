@@ -67,6 +67,9 @@ This file (`C:\Users\basto\AGENTS.md`) is the **single source of truth** shared 
   - `Virtualization=Enabled`, `VtForDirectIo=Enabled`
   - `Fastboot=Minimal`
   - `CStatesCtrl=Enabled` (lower idle heat/fans; activates after reboot)
+  - `SpeedShift=Enabled` (faster CPU speed changes; activates after reboot)
+  - `PowerWarn=Disabled` (no slow-charger warning at startup)
+  - No "power on when lid opens" option on this model
 - **Close Means Quit:** `C:\Users\basto\Tools\CloseMeansQuit\CloseMeansQuit.ps1` (scheduled task `CloseMeansQuit`, at logon, no admin) fully quits Steam, WhatsApp and Battle.net when their window is closed; Steam and Battle.net wait while a game runs
 - **Discord:** closing the window quits it (`%APPDATA%\discord\settings.json`, `MINIMIZE_TO_TRAY = false`)
 - **Lid:** closing it hibernates, on battery and plugged in (`powercfg` `LIDACTION = 2`, hibernation on)
