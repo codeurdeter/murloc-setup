@@ -1,5 +1,5 @@
-# Fully quits Steam and WhatsApp when their windows are closed (instead of staying in the tray).
-# Minimized windows count as open. Steam is never quit while a game is running.
+# Fully quits Steam, WhatsApp and Battle.net when their windows are closed (instead of staying in the tray).
+# Minimized windows count as open. Steam and Battle.net are never quit while a game is running.
 # An app that starts hidden is left alone until its window has been opened once.
 
 $created = $false
@@ -58,6 +58,19 @@ $apps = @(
         Busy    = { $false }
         Quit    = { param($p) $p | Stop-Process -Force -ErrorAction SilentlyContinue }
         Wait    = 2
+    },
+    @{
+        Main    = 'Battle.net'
+        Windows = @('Battle.net')
+        Busy    = {
+            # Known Blizzard games, or anything else Battle.net started
+            if (Get-Process -Name 'Hearthstone*', 'Overwatch*', 'Wow*', 'Diablo*', 'SC2*', 'StarCraft*', 'Warcraft*', 'Heroes*', 'cod*' -ErrorAction SilentlyContinue |
+                Where-Object { $_.Name -notlike 'Hearthstone*Tracker*' }) { return $true }
+            $ids = @((Get-Process -Name 'Battle.net' -ErrorAction SilentlyContinue).Id)
+            [bool](Get-CimInstance Win32_Process | Where-Object { $_.ParentProcessId -in $ids -and $_.Name -notmatch '^(Battle\.net|Agent|conhost|BlizzardError|crashpad)' })
+        }
+        Quit    = { param($p) $p | Stop-Process -Force -ErrorAction SilentlyContinue }
+        Wait    = 5
     }
 )
 foreach ($a in $apps) { $a.Seen = $false; $a.Closed = 0 }
