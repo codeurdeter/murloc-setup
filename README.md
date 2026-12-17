@@ -140,6 +140,16 @@ Set-Service sshd -StartupType Automatic
 Start-Service sshd
 ```
 
+### Pointing stick
+
+🛡️ Turns off the small stick in the middle of the keyboard. The touchpad keeps working. To undo, use `Enable-PnpDevice` instead.
+
+```powershell
+Get-PnpDevice -Class Mouse -PresentOnly |
+  Where-Object InstanceId -like 'HID\VID_044E&PID_1212&COL01&COL01\*' |
+  Disable-PnpDevice -Confirm:$false
+```
+
 ### Touchpad
 
 In **Settings → Bluetooth & devices → Touchpad → Scroll & zoom**, set the scrolling direction to **Down motion scrolls down**. Under **Touchpad**, set **Cursor speed** to 17.
