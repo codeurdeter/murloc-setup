@@ -1,30 +1,33 @@
-// Win+1 = File Explorer, Win+2 = Chrome, Win+3 = VS Code, whatever the taskbar order.
+// Win+1 = File Explorer, Win+2 = Chrome, Win+3 = VS Code Web, Win+4 = WhatsApp Web, whatever the taskbar order.
 // Switches to the app if it is open (press again for its next window), otherwise starts it.
-// Explorer must release these keys first: HKCU\...\Explorer\Advanced, DisabledHotkeys = "123".
+// Explorer must release these keys first: HKCU\...\Explorer\Advanced, DisabledHotkeys = "1234".
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 
 static class AppHotkeys
 {
     class App
     {
-        public string Process, WindowClass, TitleEnd, Path;
+        public string Process, WindowClass, Title, Path;
     }
 
-    static readonly string Local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+    static readonly string StartMenu = Environment.GetFolderPath(Environment.SpecialFolder.Programs);
     static readonly App[] Apps =
     {
         new App { Process = "explorer", WindowClass = "CabinetWClass", Path = "explorer.exe" },
-        // TitleEnd skips installed web apps such as Gmail, which also run as chrome.exe
-        new App { Process = "chrome", WindowClass = "Chrome_WidgetWin_1", TitleEnd = "Google Chrome",
+        // Web apps also run as chrome.exe, so the window title (a regex) tells them apart
+        new App { Process = "chrome", WindowClass = "Chrome_WidgetWin_1", Title = "Google Chrome$",
                   Path = @"C:\Program Files\Google\Chrome\Application\chrome.exe" },
-        new App { Process = "Code", WindowClass = "Chrome_WidgetWin_1",
-                  Path = Local + @"\Programs\Microsoft VS Code\Code.exe" },
+        new App { Process = "chrome", WindowClass = "Chrome_WidgetWin_1", Title = "Visual Studio Code$",
+                  Path = StartMenu + @"\VS Code Web.lnk" },
+        new App { Process = "chrome", WindowClass = "Chrome_WidgetWin_1", Title = "WhatsApp( Web)?$",
+                  Path = StartMenu + @"\Chrome Apps\WhatsApp Web.lnk" },
     };
 
     [STAThread]
@@ -81,7 +84,7 @@ static class AppHotkeys
             if (text.ToString() != app.WindowClass) return true;
             GetWindowText(h, text, text.Capacity);
             string title = text.ToString();
-            if (title.Length == 0 || (app.TitleEnd != null && !title.EndsWith(app.TitleEnd))) return true;
+            if (title.Length == 0 || (app.Title != null && !Regex.IsMatch(title, app.Title))) return true;
             uint pid;
             GetWindowThreadProcessId(h, out pid);
             try
