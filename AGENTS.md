@@ -26,6 +26,7 @@ This file (`C:\Users\basto\AGENTS.md`) is the **single source of truth** shared 
 - **RAM:** 16 GB
 - **OS:** Windows 11 Pro (Region: France / EEA)
 - **BIOS:** v1.43.1 (Dec 2025)
+- **Charger (tested 2026-12-17):** the current one reports 60 W (Dell sells 65 W and 90 W for this model). The CPU is held to 12/15 W (static limits are 25/51 W), about 2 GHz at full load, on battery and plugged in, at 67 C. Retest with a 65 W or stronger charger before changing anything else
 - **Setup Repo:** `https://github.com/codeurdeter/murloc-setup` (GitHub CLI `gh` authenticated as `codeurdeter`)
 
 ---
@@ -47,7 +48,7 @@ This file (`C:\Users\basto\AGENTS.md`) is the **single source of truth** shared 
 - **WSL2:** Kali Linux Rolling (`kali-linux`) installed via `wsl --install -d kali-linux`
 - **Docker (no Docker Desktop):** Docker Engine + Compose + Buildx from Docker's official apt repo, in its own Debian 13 WSL distro named `docker` (systemd, user `basto`). Use with `wsl -d docker`; not installed in Kali
 - **SSH server:** Windows OpenSSH Server (`OpenSSH.Server` capability, service `sshd`, port 22) is installed but **disabled at the user's request** (service and firewall rule `OpenSSH-Server-In-TCP` both off). If turned back on, keep the rule on **Private networks only**. Admin keys go in `C:\ProgramData\ssh\administrators_authorized_keys`
-- **Dev & Utilities:** VS Code (`Microsoft.VisualStudioCode`, built-in AI chat off via `chat.disableAIFeatures = true`; AI used through the CLIs), Godot Engine 4.8 Standard (`GodotEngine.GodotEngine`), Git (`Git.Git`), GitHub CLI (`GitHub.cli`), PowerShell 7 (`Microsoft.PowerShell`), 7-Zip (`7zip.7zip`), Microsoft PowerToys (`Microsoft.PowerToys`, `Awake`, `CmdPal` & `AlwaysOnTop` disabled), `uv` (`astral-sh.uv`), OpenAI Codex (`OpenAI.Codex`), Claude Code (`Anthropic.ClaudeCode`), OBS Studio (`OBSProject.OBSStudio`), VLC (`VideoLAN.VLC`), Anki (`Anki.Anki`), Google Drive (`Google.GoogleDrive`), Dell Command | Configure (`Dell.CommandConfigure`)
+- **Dev & Utilities:** VS Code (`Microsoft.VisualStudioCode`, built-in AI chat off via `chat.disableAIFeatures = true`; AI used through the CLIs), Godot Engine 4.8 Standard (`GodotEngine.GodotEngine`), Git (`Git.Git`), GitHub CLI (`GitHub.cli`), PowerShell 7 (`Microsoft.PowerShell`), 7-Zip (`7zip.7zip`), Microsoft PowerToys (`Microsoft.PowerToys`, `Awake`, `CmdPal` & `AlwaysOnTop` disabled), `uv` (`astral-sh.uv`), OpenAI Codex (`OpenAI.Codex`), Claude Code (`Anthropic.ClaudeCode`), OBS Studio (`OBSProject.OBSStudio`), HWiNFO (`REALiX.HWiNFO`, for the charger test; can be removed after), VLC (`VideoLAN.VLC`), Anki (`Anki.Anki`), Google Drive (`Google.GoogleDrive`), Dell Command | Configure (`Dell.CommandConfigure`)
 - **Removed Bloat:** Microsoft OneDrive, Clipchamp, Bing News, Bing Weather, Microsoft Solitaire Collection, Outlook for Windows, Microsoft To Do, Feedback Hub, MS Teams, Xbox Game Bar (`Microsoft.XboxGamingOverlay`; game capture off, and `ms-gamebar`/`ms-gamebarservices`/`ms-gamingoverlay` links point to `systray.exe` in `HKCU:\Software\Classes` to stop "get an app" popups; Xbox app and Xbox sign-in kept for games), Game Speech Window, NanaZip (7-Zip is used instead), Dell Free Fall Data Protection (the disk is an SSD; its service `DellFFDPWmiService` is disabled), WhatsApp desktop app (WhatsApp Web uses less RAM and CPU)
 
 ---
