@@ -26,7 +26,7 @@ This file (`C:\Users\basto\AGENTS.md`) is the **single source of truth** shared 
 - **RAM:** 16 GB
 - **OS:** Windows 11 Pro (Region: France / EEA)
 - **BIOS:** v1.43.1 (Dec 2025)
-- **Charger (tested 2026-12-17):** the current one reports 60 W (Dell sells 65 W and 90 W for this model). The CPU is held to 12/15 W (static limits are 25/51 W), about 2 GHz at full load, on battery and plugged in, at 67 C. Retest with a 65 W or stronger charger before changing anything else
+- **Charger (tested 2026-12-17):** the current one reports 60 W (Dell sells 65 W and 90 W for this model). The CPU is held to 12/15 W (static limits are 25/51 W), about 2 GHz at full load, on battery and plugged in, at 67 C. A second charger reports 65 W and restores the 25/51 W limits, but the CPU still stays near 1.87 GHz / 16 W at full load because PROCHOT is active at only 66 C (tested in Optimized mode, cause unknown). Next: restart, plug straight into the PC, retest in Ultra
 - **Setup Repo:** `https://github.com/codeurdeter/murloc-setup` (GitHub CLI `gh` authenticated as `codeurdeter`)
 
 ---
