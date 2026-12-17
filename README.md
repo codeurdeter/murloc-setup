@@ -56,7 +56,6 @@ foreach ($id in $apps) {
 winget install --id Blizzard.BattleNet -e -l "C:\Program Files (x86)\Battle.net" --accept-package-agreements --accept-source-agreements
 
 # WhatsApp comes from the Microsoft Store
-winget install --id 9NKSQGP7F2NH -s msstore --accept-package-agreements --accept-source-agreements
 winget install --id 9NMPJ99VJBWV -s msstore --accept-package-agreements --accept-source-agreements   # Phone Link
 ```
 
