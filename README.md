@@ -43,7 +43,6 @@ $tools = @(
   "OBSProject.OBSStudio",
   "VideoLAN.VLC",
   "Anki.Anki",
-  "LibreHardwareMonitor.LibreHardwareMonitor",
   "Google.GoogleDrive",
   "Dell.CommandConfigure"
 )
