@@ -195,7 +195,7 @@ In **Task Manager → Startup apps**, turn off EA app, Battle.net, Riot Client, 
 
 | Tool | What it does |
 |---|---|
-| [DellThermalTray](./scripts/DellThermalTray) | Tray icon to switch the Dell fan mode: **Q**uiet, **C**ool, **O**ptimized or **U**ltra Performance |
+| [DellThermalTray](./scripts/DellThermalTray) | Tray icon to switch the Dell fan mode: **Q**uiet, **C**ool, **O**ptimized or **U**ltra Performance. It also switches the matching Windows power mode |
 | [CloseMeansQuit](./scripts/CloseMeansQuit) | Closing Steam, Battle.net or WhatsApp really quits it. Steam and Battle.net wait while a game is running. |
 | [AppHotkeys](./scripts/AppHotkeys) | `Win + 1` File Explorer, `Win + 2` Chrome, `Win + 3` VS Code Web, `Win + 4` WhatsApp Web, whatever the taskbar order |
 

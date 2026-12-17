@@ -81,7 +81,7 @@ This file (`C:\Users\basto\AGENTS.md`) is the **single source of truth** shared 
 - **Close Means Quit:** `C:\Users\basto\Tools\CloseMeansQuit\CloseMeansQuit.ps1` (scheduled task `CloseMeansQuit`, at logon, no admin) fully quits Steam, WhatsApp and Battle.net when their window is closed; Steam and Battle.net wait while a game runs
 - **Discord:** closing the window quits it (`%APPDATA%\discord\settings.json`, `MINIMIZE_TO_TRAY = false`)
 - **Lid:** closing it hibernates, on battery and plugged in (`powercfg` `LIDACTION = 2`, hibernation on)
-- **Live Dell Thermal Mode Tray Switcher:**
+- **Live Dell Thermal Mode Tray Switcher:** also sets the Windows power mode (plugged in and battery): Quiet = Best power efficiency, Cool and Optimized = Balanced, Ultra = Best performance
   - Scripts: `C:\Users\basto\Tools\DellThermalTray\ThermalTray.ps1` & `LaunchHidden.vbs`
   - Scheduled Task: `DellThermalTray` (AtLogOn, Highest privileges, Interactive — zero UAC prompts)
   - Start Menu shortcut: `Dell Thermal Mode`

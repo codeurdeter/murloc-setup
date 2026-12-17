@@ -25,7 +25,27 @@ public class IconHelper {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern IntPtr FindWindow(string className, string windowName);
 }
+public class WindowsPowerMode {
+    [DllImport("powrprof.dll")] static extern uint PowerSetUserConfiguredACPowerMode(ref Guid mode);
+    [DllImport("powrprof.dll")] static extern uint PowerSetUserConfiguredDCPowerMode(ref Guid mode);
+    // Settings > System > Power: sets "Plugged in" and "On battery"
+    public static bool Set(string mode) {
+        Guid g = new Guid(mode);
+        return PowerSetUserConfiguredACPowerMode(ref g) == 0 & PowerSetUserConfiguredDCPowerMode(ref g) == 0;
+    }
+}
 "@
+
+# Windows power mode that goes with each Dell mode
+$efficiency  = "961cc777-2547-4f9d-8174-7d86181b8a7a"
+$balanced    = "00000000-0000-0000-0000-000000000000"
+$performance = "ded574b5-45a0-4f42-8737-46345c09c238"
+$windowsModes = @{
+    "Quiet"            = $efficiency
+    "Cool"             = $balanced
+    "Optimized"        = $balanced
+    "UltraPerformance" = $performance
+}
 
 function New-ModeIcon {
     param([string]$Letter, [System.Drawing.Color]$BgColor)
@@ -193,6 +213,11 @@ $pollTimer.Add_Tick({
         $code = $script:activeProc.ExitCode
         $script:activeProc.Dispose()
         $script:activeProc = $null
+
+        # Only after a switch from this menu, so a Windows mode chosen by hand is kept at startup
+        if ($code -eq 0 -and $script:pendingMode) {
+            try { [WindowsPowerMode]::Set($windowsModes[$script:pendingMode]) | Out-Null } catch {}
+        }
 
         $combined = "$out`n$err"
         if ($combined -match "ThermalManagement=([A-Za-z]+)") {
