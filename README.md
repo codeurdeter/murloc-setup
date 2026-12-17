@@ -125,6 +125,13 @@ Get-ChildItem "HKCU:\Control Panel\NotifyIconSettings" | ForEach-Object {
     Set-ItemProperty -Path $_.PSPath -Name "IsPromoted" -Type DWord -Value 1
 }
 
+# Keep WhatsApp, Phone Link & Google Drive inside the ^ menu
+Get-ChildItem "HKCU:\Control Panel\NotifyIconSettings" | ForEach-Object {
+    if ((Get-ItemProperty $_.PSPath).ExecutablePath -match 'WhatsApp|PhoneExperienceHost|GoogleDriveFS') {
+        Set-ItemProperty -Path $_.PSPath -Name "IsPromoted" -Type DWord -Value 0
+    }
+}
+
 # Disable Bluetooth notification area tray icon (Bluetooth remains enabled in Win+A Quick Settings)
 New-Item -Path "HKCU:\Control Panel\Bluetooth" -Force | Out-Null
 Set-ItemProperty -Path "HKCU:\Control Panel\Bluetooth" -Name "Notification Area Icon" -Type DWord -Value 0
