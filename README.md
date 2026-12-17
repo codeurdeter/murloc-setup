@@ -195,8 +195,8 @@ In **Task Manager → Startup apps**, turn off EA app, Battle.net, Riot Client, 
 | Tool | What it does |
 |---|---|
 | [DellThermalTray](./scripts/DellThermalTray) | Tray icon to switch the Dell fan mode: **Q**uiet, **C**ool, **O**ptimized or **U**ltra Performance. It also switches the matching Windows power mode |
-| [CloseMeansQuit](./scripts/CloseMeansQuit) | Closing Steam or Battle.net really quits it, and closing VS Code Web stops its server. Steam and Battle.net wait while a game is running. |
-| [AppHotkeys](./scripts/AppHotkeys) | `Win + 1` File Explorer, `Win + 2` Chrome, `Win + 3` VS Code Web, `Win + 4` WhatsApp Web, whatever the taskbar order |
+| [CloseMeansQuit](./scripts/CloseMeansQuit) | Closing Steam or Battle.net really quits it. Steam and Battle.net wait while a game is running. |
+| [AppHotkeys](./scripts/AppHotkeys) | `Win + 1` File Explorer, `Win + 2` Chrome, `Win + 3` VS Code, `Win + 4` WhatsApp Web, whatever the taskbar order |
 
 🛡️ Install all three and start them at login. Run this from the repo folder. The fan switcher also needs `Dell.CommandConfigure` from step 1.
 
@@ -227,45 +227,9 @@ Register-ScheduledTask AppHotkeys -Action (New-ScheduledTaskAction -Execute "$di
 Start-ScheduledTask AppHotkeys
 ```
 
-### VS Code and WhatsApp in Chrome
+### WhatsApp in Chrome
 
-`Win + 3` and `Win + 4` open these web versions.
-
-**WhatsApp:** open [web.whatsapp.com](https://web.whatsapp.com) in Chrome, then **⋮ → Cast, save and share → Install page as app**. Keep the name **WhatsApp Web**.
-
-**VS Code:** this uses VS Code's own `serve-web` command. A tiny program waits in the background, and starts the server when you open the page. CloseMeansQuit stops the server about 10 seconds after you close it (without that helper, VS Code waits 1 hour). Running it accepts the [VS Code Server license](https://aka.ms/vscode-server-license). The first opening downloads about 200 MB. For your settings and extensions, use **gear icon → Backup and Sync Settings** and sign in with GitHub. If sign-in times out, close the window, run `Start-Process pwsh "$HOME\Tools\VSCodeWeb\fix-signin.ps1"`, then open it again.
-
-```powershell
-$dir = "$HOME\Tools\VSCodeWeb"
-New-Item -ItemType Directory -Force $dir | Out-Null
-Copy-Item "$env:LOCALAPPDATA\Programs\Microsoft VS Code\bin\code-tunnel.exe" "$dir\code-cli.exe"
-Copy-Item .\scripts\VSCodeWeb\fix-signin.ps1 $dir   # makes GitHub sign-in work, see the notes in the file
-
-# Secret token, so that only you can open it. Never share it.
-$token = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(24)).ToLower()
-[IO.File]::WriteAllText("$dir\token.txt", $token)
-
-$user = "$env:USERDOMAIN\$env:USERNAME"
-$arguments = "--headless `"$dir\code-cli.exe`" serve-web --host 127.0.0.1 --port 8420 --connection-token-file `"$dir\token.txt`" --accept-server-license-terms --server-data-dir `"$dir\server`" --cli-data-dir `"$dir\data`""
-$task = @{
-  TaskName  = "VSCodeWeb"
-  Action    = @(
-    New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\conhost.exe" -Argument "--headless `"C:\Program Files\PowerShell\7\pwsh.exe`" -NoProfile -ExecutionPolicy Bypass -File `"$dir\fix-signin.ps1`""
-    New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\conhost.exe" -Argument $arguments
-  )
-  Trigger   = New-ScheduledTaskTrigger -AtLogOn -User $user
-  Principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
-  Settings  = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit 0
-}
-Register-ScheduledTask @task -Force
-Start-ScheduledTask VSCodeWeb
-
-$link = (New-Object -ComObject WScript.Shell).CreateShortcut("$env:APPDATA\Microsoft\Windows\Start Menu\Programs\VS Code Web.lnk")
-$link.TargetPath = "C:\Program Files\Google\Chrome\Application\chrome.exe"
-$link.Arguments = "--profile-directory=Default --app=http://127.0.0.1:8420/?tkn=$token"
-$link.IconLocation = "$env:LOCALAPPDATA\Programs\Microsoft VS Code\Code.exe,0"
-$link.Save()
-```
+`Win + 4` opens WhatsApp Web. Open [web.whatsapp.com](https://web.whatsapp.com) in Chrome, then **⋮ → Cast, save and share → Install page as app**. Keep the name **WhatsApp Web**.
 
 ## 6. Dell BIOS
 

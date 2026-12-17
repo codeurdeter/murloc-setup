@@ -1,5 +1,4 @@
 # Fully quits Steam and Battle.net when their windows are closed (instead of staying in the tray).
-# Also stops the VS Code Web server when its last page is closed (VS Code itself would wait 1 hour).
 # Minimized windows count as open. Steam and Battle.net are never quit while a game is running.
 # An app that starts hidden is left alone until its window has been opened once.
 
@@ -45,8 +44,6 @@ public static class OpenWindows {
 }
 "@
 
-$webDir = "$HOME\Tools\VSCodeWeb"
-
 $apps = @(
     @{
         Main    = 'steam'
@@ -67,23 +64,6 @@ $apps = @(
         }
         Quit    = { param($p) $p | Stop-Process -Force -ErrorAction SilentlyContinue }
         Wait    = 5
-    },
-    @{
-        # The server has no window. Each open page has its own "extensionHost" process, which ends when the page closes.
-        # The small waiting program (code-cli) keeps running and starts the server again when needed.
-        Find = { Get-Process -Name 'node' -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$webDir\data\*" } }
-        Open = {
-            [bool](Get-CimInstance Win32_Process -Filter "Name='node.exe' AND CommandLine LIKE '%type=extensionHost%'" |
-                Where-Object { $_.ExecutablePath -like "$webDir\data\*" })
-        }
-        Busy = { $false }
-        Quit = {
-            param($p)
-            $cli = @((Get-Process -Name 'code-cli' -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$webDir\*" }).Id)
-            Get-CimInstance Win32_Process -Filter "Name='cmd.exe'" | Where-Object { $_.ParentProcessId -in $cli } |
-                ForEach-Object { taskkill.exe /PID $_.ProcessId /T /F 2>&1 | Out-Null }
-        }
-        Wait = 4
     }
 )
 foreach ($a in $apps) { $a.Seen = $false; $a.Closed = 0 }
@@ -91,11 +71,11 @@ foreach ($a in $apps) { $a.Seen = $false; $a.Closed = 0 }
 while ($true) {
     Start-Sleep -Seconds 3
     foreach ($a in $apps) {
-        $main = if ($a.Find) { @(& $a.Find) } else { @(Get-Process -Name $a.Main -ErrorAction SilentlyContinue) }
+        $main = @(Get-Process -Name $a.Main -ErrorAction SilentlyContinue)
         if ($main.Count -eq 0) { $a.Seen = $false; $a.Closed = 0; continue }
 
-        $open = if ($a.Open) { & $a.Open } else { [OpenWindows]::Any([int[]]@((Get-Process -Name $a.Windows -ErrorAction SilentlyContinue).Id)) }
-        if ($open) { $a.Seen = $true; $a.Closed = 0; continue }
+        $ids = [int[]]@((Get-Process -Name $a.Windows -ErrorAction SilentlyContinue).Id)
+        if ([OpenWindows]::Any($ids)) { $a.Seen = $true; $a.Closed = 0; continue }
         if (-not $a.Seen -or (& $a.Busy)) { $a.Closed = 0; continue }
 
         # Several checks in a row, so switching between two windows is not mistaken for closing.

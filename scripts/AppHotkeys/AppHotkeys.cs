@@ -1,4 +1,4 @@
-// Win+1 = File Explorer, Win+2 = Chrome, Win+3 = VS Code Web, Win+4 = WhatsApp Web, whatever the taskbar order.
+// Win+1 = File Explorer, Win+2 = Chrome, Win+3 = VS Code, Win+4 = WhatsApp Web, whatever the taskbar order.
 // Switches to the app if it is open (press again for its next window), otherwise starts it.
 // Explorer must release these keys first: HKCU\...\Explorer\Advanced, DisabledHotkeys = "1234".
 using System;
@@ -17,6 +17,7 @@ static class AppHotkeys
         public string Process, WindowClass, Title, Path;
     }
 
+    static readonly string Local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
     static readonly string StartMenu = Environment.GetFolderPath(Environment.SpecialFolder.Programs);
     static readonly App[] Apps =
     {
@@ -24,8 +25,8 @@ static class AppHotkeys
         // Web apps also run as chrome.exe, so the window title (a regex) tells them apart
         new App { Process = "chrome", WindowClass = "Chrome_WidgetWin_1", Title = "Google Chrome$",
                   Path = @"C:\Program Files\Google\Chrome\Application\chrome.exe" },
-        new App { Process = "chrome", WindowClass = "Chrome_WidgetWin_1", Title = "Visual Studio Code$",
-                  Path = StartMenu + @"\VS Code Web.lnk" },
+        new App { Process = "Code", WindowClass = "Chrome_WidgetWin_1",
+                  Path = Local + @"\Programs\Microsoft VS Code\Code.exe" },
         new App { Process = "chrome", WindowClass = "Chrome_WidgetWin_1", Title = "WhatsApp( Web)?$",
                   Path = StartMenu + @"\Chrome Apps\WhatsApp Web.lnk" },
     };
