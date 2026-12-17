@@ -57,6 +57,7 @@ winget install --id Blizzard.BattleNet -e -l "C:\Program Files (x86)\Battle.net"
 
 # WhatsApp comes from the Microsoft Store
 winget install --id 9NKSQGP7F2NH -s msstore --accept-package-agreements --accept-source-agreements
+winget install --id 9NMPJ99VJBWV -s msstore --accept-package-agreements --accept-source-agreements   # Phone Link
 ```
 
 Then, inside the apps:
@@ -76,7 +77,7 @@ if ($od) { Start-Process $od.FullName -ArgumentList "/uninstall" -Wait }
 
 Uninstall the rest in **Settings → Apps → Installed apps**:
 
-- Clipchamp, Bing News, Bing Weather, Solitaire, Outlook, To Do, Feedback Hub, Teams
+- Clipchamp, Bing News, Bing Weather, Solitaire, Outlook, To Do, Feedback Hub, Teams, Xbox Game Bar
 - Microsoft Edge (only possible in the EU). **Keep Edge WebView2 Runtime**, because other apps need it.
 
 ## 3. Windows settings
