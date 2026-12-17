@@ -198,10 +198,6 @@ $pollTimer.Add_Tick({
         if ($combined -match "ThermalManagement=([A-Za-z]+)") {
             $detected = $Matches[1]
             Update-UIForMode $detected
-            if ($script:pendingMode) {
-                $nice = if ($labels.ContainsKey($detected)) { $labels[$detected] } else { $detected }
-                $notifyIcon.ShowBalloonTip(1500, "Dell Thermal Mode", "Switched to $nice", [System.Windows.Forms.ToolTipIcon]::Info)
-            }
         } elseif ($code -eq 0 -and $script:pendingMode) {
             Update-UIForMode $script:pendingMode
         } else {
