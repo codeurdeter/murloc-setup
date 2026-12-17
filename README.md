@@ -35,6 +35,7 @@ winget install --id Blizzard.BattleNet -e -l "C:\Program Files (x86)\Battle.net"
 $tools = @(
   "Microsoft.VisualStudioCode",
   "GodotEngine.GodotEngine",
+  "Git.Git",
   "GitHub.cli",
   "astral-sh.uv",
   "OpenAI.Codex",
