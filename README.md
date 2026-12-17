@@ -233,7 +233,7 @@ Start-ScheduledTask AppHotkeys
 
 **WhatsApp:** open [web.whatsapp.com](https://web.whatsapp.com) in Chrome, then **⋮ → Cast, save and share → Install page as app**. Keep the name **WhatsApp Web**.
 
-**VS Code:** this uses VS Code's own `serve-web` command. A tiny program waits in the background, starts the server when you open the page, and stops it after 1 hour without a connection. Running it accepts the [VS Code Server license](https://aka.ms/vscode-server-license). The first opening downloads about 200 MB.
+**VS Code:** this uses VS Code's own `serve-web` command. A tiny program waits in the background, starts the server when you open the page, and stops it after 1 hour without a connection. Running it accepts the [VS Code Server license](https://aka.ms/vscode-server-license). The first opening downloads about 200 MB. For your settings and extensions, use **gear icon → Backup and Sync Settings** and sign in with GitHub.
 
 ```powershell
 $dir = "$HOME\Tools\VSCodeWeb"
