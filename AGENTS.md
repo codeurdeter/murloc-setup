@@ -42,7 +42,7 @@ This file (`C:\Users\basto\AGENTS.md`) is the **single source of truth** shared 
 
 ## Installed Software (`winget` / Tools)
 
-- **Games & Launchers:** League of Legends EUW (`RiotGames.LeagueOfLegends.EUW`), Battle.net (`Blizzard.BattleNet` in `C:\Program Files (x86)\Battle.net`), Steam (`Valve.Steam`), EA app (`ElectronicArts.EADesktop`), Epic Games Launcher (`EpicGames.EpicGamesLauncher`), Roblox (`Roblox.Roblox`), TETR.IO (`osk.tetr`), osu!(lazer) (`ppy.osu`), Hearthstone Deck Tracker (`HearthSim.HearthstoneDeckTracker`), Discord (`Discord.Discord`), WhatsApp (`9NKSQGP7F2NH` via `msstore`), Google Play Games (`Google.PlayGames`)
+- **Games & Launchers:** League of Legends EUW (`RiotGames.LeagueOfLegends.EUW`), Battle.net (`Blizzard.BattleNet` in `C:\Program Files (x86)\Battle.net`), Steam (`Valve.Steam`), EA app (`ElectronicArts.EADesktop`), Epic Games Launcher (`EpicGames.EpicGamesLauncher`), Roblox (`Roblox.Roblox`), TETR.IO (`osk.tetr`), osu!(lazer) (`ppy.osu`), Hearthstone Deck Tracker (`HearthSim.HearthstoneDeckTracker`), Discord (`Discord.Discord`), WhatsApp (`9NKSQGP7F2NH` via `msstore`), Phone Link (`9NMPJ99VJBWV` via `msstore`), Google Play Games (`Google.PlayGames`)
 - **Android Subsystem:** WSABuilds LTS #8 (Android 13 + Google Play Store, NoAmazon) extracted to `C:\Users\basto\Tools\WSA\WSA_2407.40000.4.0_x64` (`Run.bat` launched)
 - **WSL2:** Kali Linux Rolling (`kali-linux`) installed via `wsl --install -d kali-linux`
 - **Docker (no Docker Desktop):** Docker Engine + Compose + Buildx from Docker's official apt repo, in its own Debian 13 WSL distro named `docker` (systemd, user `basto`). Use with `wsl -d docker`; not installed in Kali
