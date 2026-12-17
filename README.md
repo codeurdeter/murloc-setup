@@ -195,7 +195,7 @@ In **Task Manager → Startup apps**, turn off EA app, Battle.net, Riot Client, 
 | Tool | What it does |
 |---|---|
 | [DellThermalTray](./scripts/DellThermalTray) | Tray icon to switch the Dell fan mode: **Q**uiet, **C**ool, **O**ptimized or **U**ltra Performance. It also switches the matching Windows power mode |
-| [CloseMeansQuit](./scripts/CloseMeansQuit) | Closing Steam, Battle.net or WhatsApp really quits it. Steam and Battle.net wait while a game is running. |
+| [CloseMeansQuit](./scripts/CloseMeansQuit) | Closing Steam or Battle.net really quits it, and closing VS Code Web stops its server. Steam and Battle.net wait while a game is running. |
 | [AppHotkeys](./scripts/AppHotkeys) | `Win + 1` File Explorer, `Win + 2` Chrome, `Win + 3` VS Code Web, `Win + 4` WhatsApp Web, whatever the taskbar order |
 
 🛡️ Install all three and start them at login. Run this from the repo folder. The fan switcher also needs `Dell.CommandConfigure` from step 1.
@@ -233,7 +233,7 @@ Start-ScheduledTask AppHotkeys
 
 **WhatsApp:** open [web.whatsapp.com](https://web.whatsapp.com) in Chrome, then **⋮ → Cast, save and share → Install page as app**. Keep the name **WhatsApp Web**.
 
-**VS Code:** this uses VS Code's own `serve-web` command. A tiny program waits in the background, starts the server when you open the page, and stops it after 1 hour without a connection. Running it accepts the [VS Code Server license](https://aka.ms/vscode-server-license). The first opening downloads about 200 MB. For your settings and extensions, use **gear icon → Backup and Sync Settings** and sign in with GitHub.
+**VS Code:** this uses VS Code's own `serve-web` command. A tiny program waits in the background, and starts the server when you open the page. CloseMeansQuit stops the server about 10 seconds after you close it (without that helper, VS Code waits 1 hour). Running it accepts the [VS Code Server license](https://aka.ms/vscode-server-license). The first opening downloads about 200 MB. For your settings and extensions, use **gear icon → Backup and Sync Settings** and sign in with GitHub.
 
 ```powershell
 $dir = "$HOME\Tools\VSCodeWeb"
