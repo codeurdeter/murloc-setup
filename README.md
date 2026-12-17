@@ -42,6 +42,7 @@ $tools = @(
   "Anthropic.ClaudeCode",
   "OBSProject.OBSStudio",
   "VideoLAN.VLC",
+  "Anki.Anki",
   "Google.GoogleDrive",
   "Dell.CommandConfigure"
 )
@@ -114,10 +115,18 @@ Set-ItemProperty -Path $adv -Name "TaskbarAl" -Type DWord -Value 0
 Set-ItemProperty -Path $adv -Name "HideIcons" -Type DWord -Value 1
 Set-ItemProperty -Path $adv -Name "TaskbarSd" -Type DWord -Value 0
 
-# Show all registered tray icons directly on the taskbar
-Set-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer" -Name "EnableAutoTray" -Type DWord -Value 0
+# Hide app names on the taskbar (combines windows of the same app; 2 = separate windows with labels)
+Set-ItemProperty -Path $adv -Name "TaskbarGlomLevel" -Type DWord -Value 0
+Set-ItemProperty -Path $adv -Name "MMTaskbarGlomLevel" -Type DWord -Value 0
+
+# Remove the ^ hidden-icons chevron and hide all app tray icons
+# (then turn on only Dell Thermal Mode in Settings > Personalization > Taskbar > Other system tray icons)
+$tn = "HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\TrayNotify"
+if (-not (Test-Path $tn)) { New-Item -Path $tn -Force | Out-Null }
+Set-ItemProperty -Path $tn -Name "SystemTrayChevronVisibility" -Type DWord -Value 0
+Set-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer" -Name "EnableAutoTray" -Type DWord -Value 1
 Get-ChildItem "HKCU:\Control Panel\NotifyIconSettings" | ForEach-Object {
-    Set-ItemProperty -Path $_.PSPath -Name "IsPromoted" -Type DWord -Value 1
+    Set-ItemProperty -Path $_.PSPath -Name "IsPromoted" -Type DWord -Value 0
 }
 
 # Disable Bluetooth notification area tray icon (Bluetooth remains enabled in Win+A Quick Settings)
