@@ -39,8 +39,8 @@ This file (`C:\Users\basto\AGENTS.md`) is the **single source of truth** shared 
 ## Installed Software (`winget` / Tools)
 
 - **Games & Launchers:** League of Legends EUW (`RiotGames.LeagueOfLegends.EUW`), Battle.net (`Blizzard.BattleNet` in `C:\Program Files (x86)\Battle.net`), Steam (`Valve.Steam`), EA app (`ElectronicArts.EADesktop`), Epic Games Launcher (`EpicGames.EpicGamesLauncher`), Roblox (`Roblox.Roblox`), TETR.IO (`osk.tetr`), osu!(lazer) (`ppy.osu`), Hearthstone Deck Tracker (`HearthSim.HearthstoneDeckTracker`), Discord (`Discord.Discord`), Google Play Games (`Google.PlayGames` — pending/installing)
-- **Android Subsystem:** WSABuilds LTS #8 (Android 13 + Google Play Store, NoAmazon) in `C:\Users\basto\Tools\WSA\` (pending extraction/registration)
-- **Dev & Utilities:** VS Code (`Microsoft.VisualStudioCode`), Godot Engine 4.8 Standard (`GodotEngine.GodotEngine`), GitHub CLI (`GitHub.cli`), `uv` (`astral-sh.uv`), OpenAI Codex (`OpenAI.Codex`), Claude Code (`Anthropic.ClaudeCode`), OBS Studio (`OBSProject.OBSStudio`), VLC (`VideoLAN.VLC`), Google Drive (`Google.GoogleDrive`), Dell Command | Configure (`Dell.CommandConfigure`)
+- **Android Subsystem:** WSABuilds LTS #8 (Android 13 + Google Play Store, NoAmazon) extracted to `C:\Users\basto\Tools\WSA\WSA_2407.40000.4.0_x64` (`Run.bat` launched)
+- **Dev & Utilities:** VS Code (`Microsoft.VisualStudioCode`), Godot Engine 4.8 Standard (`GodotEngine.GodotEngine`), Git (`Git.Git`), GitHub CLI (`GitHub.cli`), `uv` (`astral-sh.uv`), OpenAI Codex (`OpenAI.Codex`), Claude Code (`Anthropic.ClaudeCode`), OBS Studio (`OBSProject.OBSStudio`), VLC (`VideoLAN.VLC`), Google Drive (`Google.GoogleDrive`), Dell Command | Configure (`Dell.CommandConfigure`)
 - **Removed Bloat:** Microsoft OneDrive (uninstalled)
 
 ---
@@ -51,6 +51,7 @@ This file (`C:\Users\basto\AGENTS.md`) is the **single source of truth** shared 
 - **Taskbar:** Left-aligned (`TaskbarAl = 0`), "Show desktop" corner disabled (`TaskbarSd = 0`), all useful tray icons promoted (`EnableAutoTray = 0`, `NotifyIconSettings\*\IsPromoted = 1`)
 - **Desktop:** Desktop icons hidden (`HideIcons = 1`)
 - **Hidden Tray Icons:** Bluetooth notification icon disabled (`HKCU:\Control Panel\Bluetooth\Notification Area Icon = 0`), Windows Security tray icon unpinned & disabled at startup (`WinDefend` antivirus stays active)
+- **Disabled Startup Apps (`StartupApproved\Run`):** Microsoft Edge Auto-Launch, EA app (`EADM`), Battle.net, Riot Client, Steam, Discord *(kept Google Drive, Realtek Audio, and Dell Thermal Tray enabled)*
 - **Dell BIOS (via `cctk.exe`):**
   - `FnLock=Enabled`, `FnLockMode=DisableStandard` (multimedia/special keys by default)
   - `PrimaryBattChargeCfg=Custom:50-80` (battery longevity cap)
