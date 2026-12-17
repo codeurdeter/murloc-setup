@@ -54,7 +54,7 @@ This file (`C:\Users\basto\AGENTS.md`) is the **single source of truth** shared 
 ## Windows 11 & Dell BIOS State
 
 - **Touchpad:** Precision Touchpad natural scrolling disabled (`Down motion scrolls down` via `SPI_SETTOUCHPADPARAMETERS`)
-- **Taskbar:** Left-aligned (`TaskbarAl = 0`), app names hidden / buttons combined per app (`TaskbarGlomLevel = 0`, `MMTaskbarGlomLevel = 0`; natively `2` = separate windows but always shows labels), Search box hidden (`SearchboxTaskbarMode = 0`), Chat & Copilot hidden (`TaskbarMn = 0`, `ShowCopilotButton = 0`), "Show desktop" corner disabled (`TaskbarSd = 0`), useful tray icons shown (`EnableAutoTray = 0`, `NotifyIconSettings\*\IsPromoted = 1`, ordered via `UIOrderList`) except Steam, WhatsApp, Phone Link & Google Drive (`IsPromoted = 0`), `^` menu removed (`TrayNotify\SystemTrayChevronVisibility = 0`) so hidden icons disappear completely
+- **Taskbar:** Left-aligned (`TaskbarAl = 0`), app names hidden / buttons combined per app (`TaskbarGlomLevel = 0`, `MMTaskbarGlomLevel = 0`; natively `2` = separate windows but always shows labels), Search box hidden (`SearchboxTaskbarMode = 0`), Chat & Copilot hidden (`TaskbarMn = 0`, `ShowCopilotButton = 0`), "Show desktop" corner disabled (`TaskbarSd = 0`), useful tray icons shown (`EnableAutoTray = 0`, `NotifyIconSettings\*\IsPromoted = 1`, ordered via `UIOrderList`) except Steam, Battle.net, WhatsApp, Phone Link & Google Drive (`IsPromoted = 0`), `^` menu removed (`TrayNotify\SystemTrayChevronVisibility = 0`) so hidden icons disappear completely
 - **Keyboard:** Caps Lock acts as Left Ctrl (`HKLM\SYSTEM\CurrentControlSet\Control\Keyboard Layout\Scancode Map`; delete the value and reboot to undo)
 - **Userscripts:** Gmail dark window bar in `murloc-setup/scripts/gmail-dark-titlebar.user.js` (needs Tampermonkey)
 - **Desktop & File Explorer:** Desktop icons hidden (`HideIcons = 1`), classic Windows right-click menu enabled (`{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}`), file extensions shown (`HideFileExt = 0`), hidden files shown (`Hidden = 1`)
@@ -67,7 +67,7 @@ This file (`C:\Users\basto\AGENTS.md`) is the **single source of truth** shared 
   - `Virtualization=Enabled`, `VtForDirectIo=Enabled`
   - `Fastboot=Minimal`
   - `CStatesCtrl=Enabled` (lower idle heat/fans; activates after reboot)
-- **Close Means Quit:** `C:\Users\basto\Tools\CloseMeansQuit\CloseMeansQuit.ps1` (scheduled task `CloseMeansQuit`, at logon, no admin) fully quits Steam and WhatsApp when their window is closed; Steam waits while a game runs
+- **Close Means Quit:** `C:\Users\basto\Tools\CloseMeansQuit\CloseMeansQuit.ps1` (scheduled task `CloseMeansQuit`, at logon, no admin) fully quits Steam, WhatsApp and Battle.net when their window is closed; Steam and Battle.net wait while a game runs
 - **Live Dell Thermal Mode Tray Switcher:**
   - Scripts: `C:\Users\basto\Tools\DellThermalTray\ThermalTray.ps1` & `LaunchHidden.vbs`
   - Scheduled Task: `DellThermalTray` (AtLogOn, Highest privileges, Interactive — zero UAC prompts)
