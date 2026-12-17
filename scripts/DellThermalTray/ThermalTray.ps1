@@ -83,9 +83,9 @@ $menu = New-Object System.Windows.Forms.ContextMenuStrip
 $script:modeItems = @{}
 $modesOrder = @(
     @{ Key = "Quiet";            Label = "Quiet  (Least fan noise)" },
-    @{ Key = "Optimized";        Label = "Optimized  (Balanced)" },
-    @{ Key = "UltraPerformance"; Label = "Ultra Performance  (Max power)" },
-    @{ Key = "Cool";             Label = "Cool  (Cooler surface)" }
+    @{ Key = "Cool";             Label = "Cool  (Cooler to touch)" },
+    @{ Key = "Optimized";        Label = "Optimized  (Everyday use)" },
+    @{ Key = "UltraPerformance"; Label = "Ultra Performance  (Games)" }
 )
 
 $script:activeProc = $null
