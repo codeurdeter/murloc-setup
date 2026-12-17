@@ -200,6 +200,8 @@ $cctk = "C:\Program Files (x86)\Dell\Command Configure\X86_64\cctk.exe"
 & $cctk --VtForDirectIo=Enabled
 & $cctk --Fastboot=Minimal
 & $cctk --CStatesCtrl=Enabled                  # cooler and quieter when idle
+& $cctk --SpeedShift=Enabled                   # CPU changes speed faster
+& $cctk --PowerWarn=Disabled                   # no slow-charger warning at startup
 ```
 
 > Keep **Secure Boot** and **TPM 2.0** on. Windows 11 and League of Legends (Vanguard) need them.
