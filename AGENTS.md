@@ -55,10 +55,10 @@ This file (`C:\Users\basto\AGENTS.md`) is the **single source of truth** shared 
 
 ## Windows 11 & Dell BIOS State
 
-- **Touchpad:** Precision Touchpad natural scrolling disabled (`Down motion scrolls down` via `SPI_SETTOUCHPADPARAMETERS`), cursor speed 17 of 20 (`PrecisionTouchPad\CursorSpeed`; the user points with the touchpad, so this matters more than the mouse speed)
+- **Touchpad:** Precision Touchpad natural scrolling disabled (`Down motion scrolls down` via `SPI_SETTOUCHPADPARAMETERS`), cursor speed 15 of 20 (`PrecisionTouchPad\CursorSpeed`; the user points with the touchpad, so this matters more than the mouse speed)
 - **Taskbar:** Left-aligned (`TaskbarAl = 0`), app names hidden / buttons combined per app (`TaskbarGlomLevel = 0`, `MMTaskbarGlomLevel = 0`; natively `2` = separate windows but always shows labels), icons never shrink (`IconSizePreference = 1`), Search box hidden (`SearchboxTaskbarMode = 0`), Chat & Copilot hidden (`TaskbarMn = 0`, `ShowCopilotButton = 0`), "Show desktop" corner disabled (`TaskbarSd = 0`), useful tray icons shown (`EnableAutoTray = 0`, `NotifyIconSettings\*\IsPromoted = 1`, ordered via `UIOrderList`) except Steam, Battle.net, Discord, WhatsApp, Phone Link & Google Drive (`IsPromoted = 0`), `^` menu removed (`TrayNotify\SystemTrayChevronVisibility = 0`) so hidden icons disappear completely
 - **Keyboard:** Caps Lock acts as Left Ctrl (`HKLM\SYSTEM\CurrentControlSet\Control\Keyboard Layout\Scancode Map`; delete the value and reboot to undo)
-- **Mouse:** pointer speed 17 of 20 (`HKCU:\Control Panel\Mouse\MouseSensitivity`)
+- **Mouse:** pointer speed 15 of 20 (`HKCU:\Control Panel\Mouse\MouseSensitivity`)
 - **Pointing stick (middle of the keyboard):** disabled in Device Manager (`HID\VID_044E&PID_1212&COL01&COL01`, Mouse class; undo with `Enable-PnpDevice` as admin). The touchpad is `DELL08B8`, do not disable it
 - **App shortcuts:** `Win+1` File Explorer, `Win+2` Chrome, `Win+3` VS Code, `Win+4` WhatsApp Web, independent of the taskbar order (`C:\Users\basto\Tools\AppHotkeys\AppHotkeys.exe`, built from `AppHotkeys.cs`, scheduled task `AppHotkeys` at logon; Explorer releases the keys via `Explorer\Advanced\DisabledHotkeys = "1234"`). **Do not reorder the user's taskbar icons**
 - **Userscripts:** Gmail dark window bar in `murloc-setup/scripts/gmail-dark-titlebar.user.js` (needs Tampermonkey)
