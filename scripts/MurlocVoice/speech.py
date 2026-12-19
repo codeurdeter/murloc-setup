@@ -212,6 +212,24 @@ def recover_followup(blocks):
     if quiet>7:kept=kept[:len(kept)-(quiet-7)];quiet=7
     return [pcm for pcm,_ in kept],quiet
 
+def recognized_request(text,first):
+    """Distinguish a confirmed wake-only utterance from failed recognition."""
+    from router import find_computer_wake,split_computer_wake,norm
+    text=text.strip()
+    if first=='fallback':
+        found,text=find_computer_wake(text)
+        if not found:return '', 'unconfirmed'
+    else:
+        found=False
+    while True:
+        matched,rest=split_computer_wake(text)
+        if not matched:break
+        found=True;text=rest
+    if norm(text) in ('bonjour','ordinateur','bonjour ordinateur','bonjour l ordinateur','ordinnateur','nateur','teur'):
+        text=''
+    if text.strip():return text,'request'
+    return '', 'wake_only' if found else 'empty'
+
 def listening_mics(names,last_frames,now,enabled=True):
     """Report only microphones which have delivered recent capture blocks."""
     if not enabled:return ()
@@ -242,7 +260,7 @@ def listen(app):
         rec.SetWords(True);rec.SetPartialWords(True)
         return rec
 
-    owner=None;deadline=0;generation=0;blocked=False;pending=None
+    owner=None;deadline=0;generation=0;blocked=False;pending=None;empty_count=0
     completed=queue.Queue();seen_stop=app.stop_serial
     progressive_rate=2.0;partial_inflight=False
     streaming=getattr(app,'stt_engine','whisper')=='nemotron'
@@ -297,8 +315,8 @@ def listen(app):
             except Exception as e:app.events.put(('error','Micro '+d['name']+' : '+str(e)))
         app.events.put(('ready','Micros actifs : '+', '.join(names.values()) if streams else 'Aucun micro WASAPI disponible'))
     def rearm(keep_detectors=False):
-        nonlocal owner,deadline,generation,pending,partial_inflight
-        owner=None;deadline=0;generation+=1;pending=None;partial_inflight=False
+        nonlocal owner,deadline,generation,pending,partial_inflight,empty_count
+        owner=None;deadline=0;generation+=1;pending=None;partial_inflight=False;empty_count=0
         for i,x in list(states.items()):
             if keep_detectors:
                 x.update(chunks=[],silence=0,first=False,cut=0,progressive=False,tail_voice=False,prefix_blocks=0,prefix_bytes=0,overlap=False,spoken=0.0,deferred_audio=deque(maxlen=300))
@@ -347,14 +365,20 @@ def listen(app):
                         except Exception:logging.warning('Détection de langue Base indisponible ; français conservé')
                         logging.info('Langue de transcription : %s',language)
                         text=large.transcribe(raw,language=language)
-                    if first=='fallback':
-                        found,text=find_computer_wake(text)
-                        if not found:logging.info('Réveil secours non confirmé par Large V3')
-                    while True:
-                        matched,rest=split_computer_wake(text)
-                        if not matched:break
-                        text=rest
-                    if norm(text) in ('bonjour','ordinateur','bonjour ordinateur','bonjour l ordinateur','ordinnateur','nateur','teur'):text=''
+                    text,outcome=recognized_request(text,first)
+                    # Nemotron sometimes loses the French wake phrase or emits
+                    # no text. Recover with the already-loaded small model,
+                    # only for meaningful-length audio. Never send pre-wake
+                    # words if neither recognizer confirms a fallback wake.
+                    if streaming and outcome in ('empty','unconfirmed') and len(raw)>=38400:
+                        logging.info('Nemotron : %s ; secours Whisper Base',outcome)
+                        try:
+                            recovered=base.transcribe(raw)
+                            recovered_text,recovered_outcome=recognized_request(recovered,first)
+                            if recovered_outcome in ('request','wake_only'):
+                                text,outcome=recovered_text,recovered_outcome
+                                logging.info('Secours Base : %s',outcome)
+                        except Exception:logging.warning('Secours Base indisponible')
                 finally:
                     large.processing=False
                     if not final and gen==generation:partial_inflight=False
@@ -368,19 +392,19 @@ def listen(app):
                     ack=threading.Event()
                     app.events.put(('heard',(text,ack)))
                     ack.wait(2)
-                    completed.put((gen,app.busy or app.speaking))
+                    completed.put((gen,app.busy or app.speaking,'request'))
                 else:
-                    logging.info('Réveil seul : écoute silencieuse')
-                    app.events.put(('audio_phase','await_request'))
-                    completed.put((gen,False))
-                    # No CLI call. The same microphone may provide the request.
+                    logging.info('Reconnaissance sans demande : %s',outcome)
+                    if outcome=='wake_only':app.events.put(('audio_phase','await_request'))
+                    elif outcome=='empty':app.events.put(('audio_phase','retry_request'))
+                    completed.put((gen,False,outcome))
             except Exception as e:
                 if streaming:
                     large.reset()
                     if not final:
                         logging.exception('Nemotron : segment partiel échoué, repli sur la phrase finale')
                         continue
-                completed.put((gen,False));app.events.put(('error',str(e)))
+                completed.put((gen,False,'empty'));app.events.put(('error',str(e)))
     def submit(name,raw,first,cut):
         nonlocal pending
         if pending==generation:return
@@ -413,10 +437,17 @@ def listen(app):
                 app.events.put(('listening_mics',current))
                 last_publish=now
             while True:
-                try:done_gen,was_sent=completed.get_nowait()
+                try:done_gen,was_sent,outcome=completed.get_nowait()
                 except queue.Empty:break
                 if done_gen==generation and not was_sent:
-                    pending=None;deadline=now+(60 if app.dictating or app.selected else 12)
+                    if outcome=='unconfirmed':
+                        logging.info('Réveil non confirmé : retour en veille')
+                        rearm();app.events.put(('audio_phase','idle'));continue
+                    empty_count=empty_count+1 if outcome=='empty' else 0
+                    if empty_count>=2:
+                        logging.info('Deux segments non reconnus : retour en veille')
+                        rearm();app.events.put(('audio_phase','idle'));continue
+                    pending=None;deadline=now+(60 if app.dictating or app.selected else (6 if outcome=='empty' else 12))
                     for idx,st in states.items():
                         if names.get(idx)==owner:
                             st['chunks'],st['silence']=recover_followup(st['deferred_audio'])

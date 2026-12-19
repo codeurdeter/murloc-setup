@@ -65,6 +65,14 @@ class VoiceTests(unittest.TestCase):
         from gateway_common import process_tree
         rows={1:(0,'parent'),2:(1,'voice'),3:(2,'whisper'),4:(3,'child'),5:(1,'ai')}
         self.assertEqual(set(process_tree(2,rows)),{2,3,4})
+    def test_recognized_request_states(self):
+        from speech import recognized_request
+        self.assertEqual(recognized_request('Bonjour ordinateur, quelle heure est-il ?', 'fallback'),('quelle heure est-il ?','request'))
+        self.assertEqual(recognized_request('Bonjour ordinateur','fallback'),('','wake_only'))
+        self.assertEqual(recognized_request('Ouvre le dossier','fallback'),('','unconfirmed'))
+        self.assertEqual(recognized_request('',False),('','empty'))
+        self.assertEqual(recognized_request('Bonjour ordinateur',True),('','wake_only'))
+        self.assertEqual(recognized_request('Ouvre le dossier',False),('Ouvre le dossier','request'))
     def test_end(self):
         self.assertEqual(strip_end("Explique Python, fin Murloc."), "Explique Python")
         self.assertEqual(strip_end("Fin Murloc"), "")
