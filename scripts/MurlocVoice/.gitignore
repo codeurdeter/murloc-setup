@@ -8,3 +8,5 @@ last.json
 *.log
 audio-routes.json
 last.json.tmp
+
+wake-debug*.tmp

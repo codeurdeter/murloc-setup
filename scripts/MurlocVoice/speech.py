@@ -4,6 +4,18 @@ import requests, sounddevice as sd
 import json, numpy as np, logging
 from audio_route import choose_output
 ROOT=Path(__file__).resolve().parent
+WAKE_DIAG=ROOT/'wake-debug.tmp'
+WAKE_DIAG_FLAG=ROOT/'wake-debug-until.tmp'
+def wake_debug(text,raw):
+    # Explicit, temporary troubleshooting only: no audio and no full prompt.
+    try:
+        until=float(WAKE_DIAG_FLAG.read_text(encoding='ascii'))
+        if time.time()>until:
+            WAKE_DIAG_FLAG.unlink(missing_ok=True);WAKE_DIAG.unlink(missing_ok=True);return
+        from router import norm
+        prefix=' '.join(norm(text).split()[:3])
+        with WAKE_DIAG.open('a',encoding='utf-8') as f:f.write(f'{time.strftime("%H:%M:%S")} rms={audioop.rms(raw,2)} prefix={prefix!r}\n')
+    except (OSError,ValueError):pass
 MODELS=ROOT/'models'
 BASE=MODELS/'ggml-base-q5_1.bin'
 LARGE=MODELS/'ggml-large-v3-turbo-q5_0.bin'
@@ -155,6 +167,11 @@ def listen(app):
         threading.Thread(target=warm,daemon=True).start()
         while not app.closed:
             now=time.monotonic()
+            if WAKE_DIAG_FLAG.exists():
+                try:
+                    if time.time()>float(WAKE_DIAG_FLAG.read_text(encoding='ascii')):
+                        WAKE_DIAG_FLAG.unlink(missing_ok=True);WAKE_DIAG.unlink(missing_ok=True)
+                except (OSError,ValueError):pass
             if owner is not None and (not app.on or (now>=app.awake and not app.busy and not app.speaking)):
                 owner=None;candidates.clear()
             if now-last_scan>45 and owner is None and not any(x['chunks'] for x in states.values()) and not app.busy and not app.speaking:
@@ -187,13 +204,16 @@ def listen(app):
                     # A single Turbo inference: Base was dropping valid wake phrases.
                     s=large.transcribe(raw)
                     if not active:
+                        wake_debug(s,raw)
                         if wake_match(s) is None:
                             logging.info('Wake: non reconnu par Turbo')
                             continue
                         s=strip_wake(s)
+                        while s and wake_match(s) is not None:s=strip_wake(s)
                         logging.info('Wake: reconnu Turbo, demande=%s',bool(s))
                         owner=i;owner_until=time.monotonic()+90
                         app.events.put(('wake',sd.query_devices(i)['name']))
+                        if not s:app.events.put(('say','Oui ?'))
                     elif wake_match(s) is not None:
                         s=strip_wake(s)
                     owner_until=time.monotonic()+90
