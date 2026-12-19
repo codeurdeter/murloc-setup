@@ -4,18 +4,18 @@ from tkinter import ttk
 from router import route,context,DEFAULT
 from engines import ask,unlocked
 from quotas import get,pick,describe
-from speech import listen,speak,PRECISE
+from speech import listen,speak,warm_voice
 ROOT=Path(__file__).resolve().parent
 logging.basicConfig(filename=ROOT/'voice.log',level=logging.INFO,format='%(asctime)s %(levelname)s %(message)s',encoding='utf-8')
 NAMES={'claude':'Claude','codex':'ChatGPT Codex','agy':'Google Gemini'}
 class App:
     def __init__(self):
         self.root=tk.Tk();self.root.title('Murloc Voice');self.root.geometry('760x580');self.root.protocol('WM_DELETE_WINDOW',self.root.iconify)
-        self.on=True;self.speaking=False;self.busy=False;self.closed=False;self.awake=0;self.precision=False;self.fast=False
+        self.on=True;self.speaking=False;self.busy=False;self.closed=False;self.awake=0
         self.selected=None;self.last=None;self.source=None;self.volume=75;self.dictating=False;self.parts=[];self.events=queue.Queue();self.tts=queue.Queue()
         try:self.last=json.loads((ROOT/'last.json').read_text(encoding='utf-8'))
         except Exception:pass
-        self.state=tk.StringVar(value='Initialisation du micro');self.prec=tk.BooleanVar(value=False)
+        self.state=tk.StringVar(value='Initialisation du micro')
         f=ttk.Frame(self.root,padding=16);f.pack(fill='both',expand=True)
         ttk.Label(f,text='MURLOC VOICE',font=('Segoe UI',22,'bold')).pack(anchor='w')
         ttk.Label(f,textvariable=self.state,font=('Segoe UI',12)).pack(anchor='w',pady=8)
@@ -25,7 +25,7 @@ class App:
         ttk.Button(row,text='Quotas',command=lambda:self.handle('quelle IA')).pack(side='left')
         ttk.Button(row,text='Nouveau chat',command=lambda:self.handle('nouvelle conversation')).pack(side='left')
         ttk.Button(row,text='Quitter',command=self.quit).pack(side='right')
-        ttk.Checkbutton(f,text='Haute précision (Large V3)',variable=self.prec,command=self.set_precision).pack(anchor='w')
+        ttk.Label(f,text='Reconnaissance : Whisper Large V3 Turbo').pack(anchor='w')
         self.log=tk.Text(f,height=15,wrap='word',state='disabled');self.log.pack(fill='both',expand=True,pady=8)
         self.entry=ttk.Entry(f);self.entry.pack(fill='x');self.entry.bind('<Return>',lambda e:self.typed())
         row=ttk.Frame(f);row.pack(fill='x')
@@ -36,10 +36,6 @@ class App:
         self.root.after(100,self.tick)
         if '--minimized' in sys.argv:self.root.iconify()
     def quit(self):self.closed=True;self.root.destroy()
-    def set_precision(self):
-        self.fast=False;self.precision=self.prec.get() and PRECISE.exists()
-        if not self.precision:self.prec.set(False)
-        self.say('Mode haute précision' if self.precision else 'Mode Turbo')
     def typed(self):
         if self.busy:return
         s=self.entry.get();self.entry.delete(0,'end');self.source=None;self.awake=time.monotonic()+60;self.handle(s)
@@ -49,6 +45,8 @@ class App:
         self.log.configure(state='normal');self.log.insert('end',s+'\n\n');self.log.see('end');self.log.configure(state='disabled')
     def say(self,s):self.write(s);self.speaking=True;self.tts.put((s,self.source,self.volume))
     def voice(self):
+        try:warm_voice()
+        except Exception:logging.warning('Préchargement Piper indisponible')
         while not self.closed:
             s,source,volume=self.tts.get();self.speaking=True
             try:speak(s,source,volume)
@@ -65,14 +63,14 @@ class App:
         self.selected=None;self.awake=0
         if not unlocked():
             self.say('Windows verrouillé. Déverrouille le PC pour lancer une IA en mode YOLO.');return
-        self.busy=True;self.state.set('Demande en cours')
+        self.busy=True;self.state.set('Demande en cours');source=self.source;volume=self.volume
         def work():
             try:
                 chosen=pick(c)
                 if not chosen:raise RuntimeError('Tous les quotas connus sont sous le seuil.')
                 self.events.put(('notice','Envoi à '+NAMES[chosen['provider']]+'.'))
-                answer,sid=ask(chosen,text)
-                self.events.put(('answer',(chosen,answer,sid)))
+                answer,sid,streamed=ask(chosen,text,on_text=lambda chunk:self.events.put(('speech_chunk',(chunk,source,volume))))
+                self.events.put(('answer',(chosen,answer,sid,streamed,source,volume)))
             except Exception as e:self.events.put(('fail',str(e)))
         threading.Thread(target=work,daemon=True).start()
     def handle(self,s):
@@ -93,10 +91,8 @@ class App:
             lower=any(x in n for x in ('moins','baisse','diminue'))
             self.volume=max(0,min(100,self.volume+(-25 if lower else 25)))
             self.say('Volume vocal : '+str(self.volume)+' pour cent.');return
-        if n in ('mode rapide','mode base'):
-            self.fast=True;self.precision=False;self.prec.set(False);self.say('Mode rapide Base.');return
-        if n in ('mode haute precision','haute precision','mode turbo'):
-            self.prec.set('precision' in n);self.set_precision();return
+        if n in ('mode rapide','mode base','mode haute precision','haute precision','mode turbo','quel mode'):
+            self.say('Whisper Large V3 Turbo est le seul mode de transcription.');return
         if n.startswith(('quel est l usage de ','usage de ','quota de ','quotas de ')):
             alias=n.split(' de ',1)[1]
             p=ALIASES.get(alias)
@@ -128,16 +124,20 @@ class App:
             elif k=='ready':self.state.set(v);logging.info(v)
             elif k=='say':self.say(v)
             elif k=='notice':self.write(v)
+            elif k=='speech_chunk':
+                self.speaking=True;self.tts.put(v)
             elif k=='error':self.write(v);self.state.set('Diagnostic : '+v[:90]);logging.warning('Erreur locale audio ou périphérique')
             elif k=='fail':self.busy=False;self.state.set('Erreur distante');self.write(v);self.say('La demande a échoué. Vérifie le quota ou choisis une autre IA. Aucun renvoi automatique.')
             elif k=='answer':
-                c,text,sid=v;self.busy=False;self.state.set('En attente de Hey Murloc')
+                c,text,sid,streamed,source,volume=v;self.busy=False;self.state.set('En attente de Hey Murloc')
                 if sid:
                     self.last=dict(c,id=sid,at=time.time());self.last.pop('explicit',None)
                     try:
                         tmp=ROOT/'last.json.tmp';tmp.write_text(json.dumps(self.last),encoding='utf-8');tmp.replace(ROOT/'last.json')
                     except OSError as e:self.write('Session non sauvegardée : '+str(e))
-                self.say(text)
+                self.write(text)
+                if not streamed:
+                    self.speaking=True;self.tts.put((text,source,volume))
                 if not sid:self.say('Identifiant de conversation non reçu, reprise indisponible.')
         if self.awake and time.monotonic()>=self.awake and not self.busy and not self.speaking:
             self.awake=0;self.selected=None;self.dictating=False;self.parts=[]

@@ -4,9 +4,9 @@ DEFAULT={'provider':'claude','model':'sonnet','effort':None}
 ALIASES={'claude':'claude','claude code':'claude','chatgpt':'codex','chat gpt':'codex','codex':'codex','google':'agy','gemini':'agy','agy':'agy','a g y':'agy','antigravity':'agy'}
 def norm(s):
     return ' '.join(re.findall(r'[a-z0-9]+',unicodedata.normalize('NFKD',s.lower()).encode('ascii','ignore').decode()))
-WAKE=re.compile(r'^(?:hey |he |eh |et |salut )?(?:murloc|murlock|mur loc|mur lock|merloc|mureloc|murlok)\b')
-WAKE_RAW=re.compile(r'^\s*(?:(?:hey|hé|eh|et|salut)[\s,.-]+)?(?:murloc[k]?|mur\s*lo[c k]+|merloc|mureloc|murlok)\b',re.I)
-END_RAW=re.compile(r'\bfin[\s,.-]+(?:murloc[k]?|mur\s*lo[c k]+|merloc|mureloc|murlok)\s*[,!.?;:-]*$',re.I)
+WAKE=re.compile(r'^(?:hey |he |eh |et |salut )?(?:murloc|murlock|mur loc|mur lock|merloc|mureloc|murelac|murlok)\b')
+WAKE_RAW=re.compile(r'^\s*(?:(?:hey|hé|eh|et|salut)[\s,.-]+)?(?:murloc[k]?|mur\s*lo[c k]+|merloc|mureloc|murelac|murlok)\b',re.I)
+END_RAW=re.compile(r'\bfin[\s,.-]+(?:murloc[k]?|mur\s*lo[c k]+|merloc|mureloc|murelac|murlok)\s*[,!.?;:-]*$',re.I)
 def strip_wake(s):
     m=WAKE_RAW.search(s)
     return s[m.end():].lstrip(' ,.!?:;-') if m else ''

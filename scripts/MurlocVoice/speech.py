@@ -1,13 +1,12 @@
 from pathlib import Path
 import audioop, atexit, io, queue, socket, subprocess, tempfile, time, wave, threading
 import requests, sounddevice as sd
-import json, numpy as np
+import json, numpy as np, logging
 from audio_route import choose_output
 ROOT=Path(__file__).resolve().parent
 MODELS=ROOT/'models'
 BASE=MODELS/'ggml-base-q5_1.bin'
 LARGE=MODELS/'ggml-large-v3-turbo-q5_0.bin'
-PRECISE=MODELS/'ggml-large-v3-q5_0.bin'
 VOICE=MODELS/'fr_FR-siwis-medium.onnx'
 FLAGS=0x08000000
 class Whisper:
@@ -32,7 +31,7 @@ class Whisper:
         self.close()
         raise RuntimeError('Whisper non prêt')
     def transcribe(self,raw):
-        self.start();buf=io.BytesIO()
+        self.start();t=time.monotonic();buf=io.BytesIO()
         with wave.open(buf,'wb') as w:w.setparams((1,2,16000,0,'NONE','not compressed'));w.writeframes(raw)
         # Whisper's default encoder context covers 30 seconds; shrink to the
         # actual clip plus a 2-second safety margin, capped at model capacity.
@@ -40,17 +39,22 @@ class Whisper:
         session=requests.Session();session.trust_env=False
         try:r=session.post(f'http://127.0.0.1:{self.port}/inference',files={'file':('audio.wav',buf.getvalue(),'audio/wav')},data={'language':'fr','response_format':'json','temperature':'0.0','audio_ctx':str(ctx),'best_of':'1'},timeout=180)
         finally:session.close()
-        r.raise_for_status();return r.json()['text'].strip()
+        r.raise_for_status();text=r.json()['text'].strip()
+        logging.info('STT %s audio %.2fs traitement %.2fs',self.model.name,len(raw)/32000,time.monotonic()-t)
+        return text
 def output_devices():
     apis=sd.query_hostapis()
     return {i:d['name'] for i,d in enumerate(sd.query_devices()) if d['max_output_channels']>0 and 'WASAPI' in apis[d['hostapi']]['name']}
 
+def warm_voice():
+    from piper_tts import PiperVoice
+    if not hasattr(synthesize,"voice"):synthesize.voice=PiperVoice.load(str(VOICE))
+    return synthesize.voice
+
 def synthesize(text,path):
     try:
         if not VOICE.exists():raise FileNotFoundError(VOICE)
-        from piper_tts import PiperVoice
-        if not hasattr(synthesize,'voice'):synthesize.voice=PiperVoice.load(str(VOICE))
-        with wave.open(str(path),'wb') as w:synthesize.voice.synthesize_wav(text,w)
+        with wave.open(str(path),'wb') as w:warm_voice().synthesize_wav(text,w)
     except Exception:
         import pythoncom,win32com.client
         pythoncom.CoInitialize()
@@ -74,24 +78,41 @@ def speak(text,source=None,volume=75):
         raise RuntimeError('Pas de sortie audio associée à '+source+' ; réponse affichée uniquement.')
     if device is None:device=sd.default.device[1]
     info=sd.query_devices(device,'output')
+    target=int(info['default_samplerate'])
+    channels=min(2,info['max_output_channels'])
+    def play(raw,rate,src_channels,out):
+        if rate!=target:raw,_=audioop.ratecv(raw,2,src_channels,rate,target,None)
+        data=np.frombuffer(raw,dtype='<i2').reshape(-1,src_channels).astype(np.float32)/32768
+        data*=volume/100
+        if src_channels==1 and channels==2:data=np.repeat(data,2,axis=1)
+        elif src_channels==2 and channels==1:data=data.mean(axis=1,keepdims=True)
+        out.write(data)
+    # Piper yields one sentence at a time; playback starts without waiting for
+    # a full reply WAV. Fall back only if no speech has yet been played.
+    played=False;t=time.monotonic()
+    try:
+        voice=warm_voice()
+        with sd.OutputStream(device=device,samplerate=target,channels=channels,dtype='float32') as out:
+            for chunk in voice.synthesize(text[:3500]):
+                if not played:logging.info('TTS premier audio %.2fs',time.monotonic()-t)
+                played=True
+                play(chunk.audio_int16_bytes,chunk.sample_rate,chunk.sample_channels,out)
+        return
+    except Exception:
+        if played:raise
     with tempfile.TemporaryDirectory() as d:
         path=Path(d)/'reply.wav';synthesize(text[:3500],path)
         with wave.open(str(path),'rb') as w:
-            rate=w.getframerate();channels=w.getnchannels();width=w.getsampwidth();raw=w.readframes(w.getnframes())
+            rate=w.getframerate();src_channels=w.getnchannels();width=w.getsampwidth();raw=w.readframes(w.getnframes())
         if width!=2:raw=audioop.lin2lin(raw,width,2)
-        target=int(info['default_samplerate'])
-        if rate!=target:raw,_=audioop.ratecv(raw,2,channels,rate,target,None)
-        data=np.frombuffer(raw,dtype='<i2').reshape(-1,channels).astype(np.float32)/32768
-        data*=volume/100
-        if channels==1 and info['max_output_channels']>=2:data=np.repeat(data,2,axis=1)
-        with sd.OutputStream(device=device,samplerate=target,channels=data.shape[1],dtype='float32') as out:
-            out.write(data)
+        with sd.OutputStream(device=device,samplerate=target,channels=channels,dtype='float32') as out:
+            play(raw,rate,src_channels,out)
 
 def listen(app):
     """WASAPI capture: one stream per real active endpoint; single owner per dialogue."""
     from router import WAKE,norm,strip_wake,strip_end
     import re, collections
-    base=Whisper(BASE,4);large=Whisper(LARGE,6);precise=Whisper(PRECISE,6)
+    base=Whisper(BASE,4);large=Whisper(LARGE,6)
     events=queue.Queue(maxsize=600); streams={}; states={}; owner=None; owner_until=0
     # Prefer WASAPI to avoid duplicate MME/DirectSound/WDM representations.
     def endpoints():
@@ -163,19 +184,21 @@ def listen(app):
                 if owner is not None and i!=owner:continue
                 try:
                     active=owner is not None and time.monotonic()<app.awake
-                    engine=base if app.fast else precise if app.precision and PRECISE.exists() else large if LARGE.exists() else base
+                    engine=large
                     if not active:
                         s=base.transcribe(raw)
                         if not WAKE.search(norm(s)):continue
+                        first=strip_wake(s)
+                        if first or len(raw)>80000:
+                            s=engine.transcribe(raw)
+                            # Never send Base's transcription as a fallback.
+                            if WAKE.search(norm(s)):s=strip_wake(s)
+                            else:
+                                app.events.put(('error','Turbo ne confirme pas le mot de réveil ; répète la demande.'))
+                                continue
+                        else:s=''
                         owner=i;owner_until=time.monotonic()+90
                         app.events.put(('wake',sd.query_devices(i)['name']))
-                        first=strip_wake(s)
-                        local=norm(strip_end(first))
-                        fast_commands=('mode rapide','mode base','mode turbo','mode dictee','dictee longue','parle plus fort','parle moins fort','mets plus de volume','mets moins de volume','en veille','annule','quelle ia','quotas')
-                        if first and engine is not base and local not in fast_commands:
-                            s=engine.transcribe(raw)
-                            s=strip_wake(s) if WAKE.search(norm(s)) else first
-                        else:s=first
                     else:s=engine.transcribe(raw)
                     owner_until=time.monotonic()+90
                     if s:app.events.put(('heard',s))
@@ -185,4 +208,4 @@ def listen(app):
                 except Exception as e:app.events.put(('error',str(e)))
     except Exception as e:app.events.put(('error','Micro : '+str(e)))
     finally:
-        close_all();base.close();large.close();precise.close()
+        close_all();base.close();large.close()

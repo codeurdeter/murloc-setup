@@ -1,4 +1,5 @@
-import unittest
+import unittest, sys, json
+from engines import SpokenChunks, claude_stream, build
 from audio_route import choose_output
 from router import route, strip_wake, strip_end, WAKE, norm, has_end
 
@@ -8,6 +9,7 @@ class VoiceTests(unittest.TestCase):
         self.assertEqual(strip_end("Fin Murloc"), "")
         self.assertTrue(has_end("Fin Murloc"))
         self.assertTrue(WAKE.search(norm("Mureloc explique Python")))
+        self.assertTrue(WAKE.search(norm("Murelac explique Python")))
         self.assertEqual(strip_end("Explique Python fin Mureloc."), "Explique Python")
         self.assertFalse(WAKE.search(norm("Fin Murloc")))
         self.assertFalse(WAKE.search(norm("Je parle de Murloc")))
@@ -24,5 +26,31 @@ class VoiceTests(unittest.TestCase):
         self.assertEqual(route("Demande à Claude Opus en effort max 2 de créer un jeu")["effort"], "max")
         self.assertEqual(route("Demande à ChatGPT en effort max de tester")["provider"], "codex")
         self.assertEqual(route("Demande à Google")["text"], "")
+    def test_stream(self):
+        chunks=[]
+        parser=SpokenChunks(chunks.append)
+        parser.add("Bonjour, voici une réponse. ")
+        self.assertEqual(chunks,["Bonjour, voici une réponse."])
+        parser.add("Voici la suite.")
+        parser.flush()
+        self.assertEqual(chunks,["Bonjour, voici une réponse.","Voici la suite."])
+    def test_claude_protocol(self):
+        events=[
+            {"type":"stream_event","event":{"type":"message_start"}},
+            {"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"secret"}}},
+            {"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Voici la réponse. "}}},
+            {"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"C'est terminé."}}},
+            {"type":"stream_event","event":{"type":"message_stop"}},
+            {"type":"result","subtype":"success","result":"Voici la réponse. C'est terminé.","session_id":"local-test"}]
+        # Write JSONL explicitly rather than using a real account.
+        script="import sys; sys.stdin.buffer.read(); print("+repr("\n".join(json.dumps(e) for e in events))+")"
+        chunks=[]
+        text,sid,spoken=claude_stream([sys.executable,"-u","-c",script],b"test",10,chunks.append)
+        self.assertEqual(sid,"local-test")
+        self.assertTrue(spoken)
+        self.assertEqual(chunks,["Voici la réponse.","C'est terminé."])
+        self.assertEqual(text,"Voici la réponse. C'est terminé.")
+        args,_,_=build({"provider":"claude","model":"sonnet"},"test")
+        self.assertIn("--include-partial-messages",args)
 if __name__ == "__main__":
     unittest.main()
