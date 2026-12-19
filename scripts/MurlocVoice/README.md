@@ -70,3 +70,5 @@ Large V3 complet utilise maintenant huit threads. « Bonjour ordinateur » décl
 
 ### Surveillance multi-micro
 Chaque entrée WASAPI disponible (hors mixage stéréo) dispose de ses propres flux Sherpa et Vosk. Ils reçoivent les blocs pendant le calcul distant, la transcription et la lecture. Les transitions de la demande ne réinitialisent plus ces décodeurs. « Bonjour ordinateur » reste sans effet lorsqu’une demande est occupée ; « Stop ordinateur » peut agir depuis tout micro actif. Le secours Base reste réservé à la veille. Le rescan des périphériques peut brièvement interrompre les flux ; un micro débranché ne peut pas être écouté.
+
+Benchmark Large V3 Q5, 2 extraits synthétiques identiques de 1,51 et 4,14 s : 4 threads 20,83 s cumulés ; 6 threads 17,48 s ; 8 threads 15,22 s. Huit threads conservés, meilleur résultat observé, sous charge ambiante non contrôlée. Les trois configurations ont donné les mêmes transcriptions sur ces extraits.
