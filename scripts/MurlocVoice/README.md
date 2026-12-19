@@ -12,10 +12,10 @@ PowerShell 7 : .\install.ps1 -Startup -Launch. Reprise des téléchargements .pa
 - Hey Murloc seul : attend la demande sans parler par-dessus l'utilisateur. Reprise du dernier chat pendant 5 min, sinon Claude Sonnet neuf. Reprends la conversation force le dernier ID ; nouvelle conversation force un chat neuf.
 - Demande à Claude Opus en effort max de ..., demande à ChatGPT en effort max de ..., demande à Google modèle gemini-4-neon-high en effort high de ... : sélection explicite, nouveau chat. Sans prompt, attend la demande. Codex max -> xhigh. Modèles selon disponibilité.
 - Quelle IA utiliser, quotas, usage de Claude/ChatGPT/Gemini : statuts sans prompt. Claude quota inconnu ; Codex app-server account/rateLimits/read ; AGY usage. Choix automatique Claude -> Codex -> AGY, sauf reprise récente ; bascule si quota connu sous 10 % court ou 5 % semaine. Choix explicite prioritaire. Aucun renvoi automatique après erreur.
-- Parle plus fort / parle moins fort : gain logiciel +/-25 points, initialement 75 %, borné à 0–100 %. Large V3 Turbo seul pour les demandes ; Base réservé au mot de réveil. Les anciens noms de modes affichent le mode unique.
+- Parle plus fort / parle moins fort : gain logiciel +/-25 points, initialement 75 %, borné à 0–100 %. Large V3 Turbo seul pour le réveil et les demandes ; Base non utilisé par le service. Les anciens noms de modes affichent le mode unique.
 
 ## Audio
-Entrées WASAPI mono 16 kHz, RMS adaptatif, meilleur rapport signal/bruit, un micro propriétaire. Rescan toutes les 45 s au repos. Capture écartée pendant traitement/synthèse. Base détecte le mot de réveil (variantes Murlock, Mur loc, Merloc, Mureloc, Murlok), Turbo transcrit. Segments de 45 s max. Pas d'enregistrement permanent. Piper génère un WAV temporaire, SAPI en secours.
+Entrées WASAPI mono 16 kHz, RMS adaptatif, meilleur rapport signal/bruit, un micro propriétaire. Rescan toutes les 45 s au repos. Capture écartée pendant traitement/synthèse. Turbo détecte le mot de réveil (variantes Murlock, Mur loc, Merloc, Mureloc, Murlok) et transcrit dans la même passe. Segments de 45 s max. Pas d'enregistrement permanent. Piper génère un WAV temporaire, SAPI en secours.
 Réponse sur sortie WASAPI correspondant au micro : Realtek -> Realtek, Jabra -> Jabra, téléphone -> même appareil si Windows expose entrée ET sortie. Appariement par nom, sans changer la sortie système. Si ambigu/inconnu, affichage uniquement. Commandes tapées : sortie par défaut. Override audio-routes.json (ignoré) : {"Jabra Evolve":"Headset (Jabra Evolve 75 SE)"}. Inventaire : .venv\Scripts\python.exe -m sounddevice.
 
 ## Performance
@@ -29,3 +29,6 @@ Envoi automatique en mode YOLO demandé : toute personne à portée du micro peu
 
 ### Correctif déclenchement
 Le filtre Base accepte les variantes phonétiques en début de phrase ; Turbo confirme toujours le réveil et transcrit la demande, y compris sans marqueur de fin. Silence de segmentation : 800 ms. Le journal indique les étapes de détection sans enregistrer le contenu des paroles. Six tests unitaires, dont la phrase sans Fin Murloc, validés.
+
+### Correctif après essai réel
+Le filtre Base rejetait les tentatives avant Turbo. Il est supprimé du service : Turbo seul traite chaque segment localement et exige toujours un mot de réveil en début de phrase. Pré-enregistrement circulaire en RAM de 1 s, seuil RMS plus sensible, conservation des blocs en attente jusqu’à 12 s. Aucun texte n’est envoyé au CLI sans activation. Ce changement augmente la charge CPU si la pièce est bruyante. Aucun fichier audio conservé.

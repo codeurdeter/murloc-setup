@@ -110,9 +110,9 @@ def speak(text,source=None,volume=75):
 
 def listen(app):
     """WASAPI capture: one stream per real active endpoint; single owner per dialogue."""
-    from router import WAKE,norm,strip_wake,strip_end,wake_candidate,wake_match
+    from router import strip_wake,wake_match
     import re, collections
-    base=Whisper(BASE,4);large=Whisper(LARGE,6)
+    large=Whisper(LARGE,6)
     events=queue.Queue(maxsize=600); streams={}; states={}; owner=None; owner_until=0
     # Prefer WASAPI to avoid duplicate MME/DirectSound/WDM representations.
     def endpoints():
@@ -146,7 +146,7 @@ def listen(app):
             except Exception as e:app.events.put(('error','Micro '+d['name']+' : '+str(e)))
         app.events.put(('ready','Micros actifs : '+', '.join(sd.query_devices(i)['name'] for i in streams) if streams else 'Aucun micro WASAPI disponible'))
     try:
-        base.start();refresh();last_scan=time.monotonic();candidates=[]
+        refresh();last_scan=time.monotonic();candidates=[]
         # Load the large model after the microphone is ready, not on the first request.
         def warm():
             if LARGE.exists() and not app.closed:
@@ -164,13 +164,13 @@ def listen(app):
             if not app.on or app.speaking or app.busy:
                 for x in states.values():x['chunks']=[];x['pre']=[];x['silence']=0
                 candidates.clear();continue
-            if i is not None and now-t>2:continue
+            if i is not None and now-t>12:continue
             if i is not None and i in states and (owner is None or i==owner):
                 x=states[i]
                 if rate!=16000:data,x['resample']=audioop.ratecv(data,2,1,rate,16000,x['resample'])
-                rms=audioop.rms(data,2);loud=rms>max(180,x['floor']*2.7)
+                rms=audioop.rms(data,2);loud=rms>max(100,x['floor']*2.0)
                 if not x['chunks'] and not loud:
-                    x['floor']=.98*x['floor']+.02*rms;x['pre']=(x['pre']+[data])[-4:]
+                    x['floor']=.98*x['floor']+.02*rms;x['pre']=(x['pre']+[data])[-10:]
                 else:
                     if not x['chunks']:x['chunks']=x['pre'][:];x['pre']=[];x['peak']=0
                     x['chunks'].append(data);x['peak']=max(x['peak'],rms/max(1,x['floor']))
@@ -184,22 +184,18 @@ def listen(app):
                 if owner is not None and i!=owner:continue
                 try:
                     active=owner is not None and time.monotonic()<app.awake
-                    engine=large
+                    # A single Turbo inference: Base was dropping valid wake phrases.
+                    s=large.transcribe(raw)
                     if not active:
-                        s=base.transcribe(raw)
-                        if not wake_candidate(s):
-                            logging.info('Wake: candidat rejeté par Base')
-                            continue
-                        logging.info('Wake: candidat détecté, vérification Turbo')
-                        s=engine.transcribe(raw)
                         if wake_match(s) is None:
-                            logging.info('Wake: non confirmé par Turbo')
+                            logging.info('Wake: non reconnu par Turbo')
                             continue
                         s=strip_wake(s)
-                        logging.info('Wake: confirmé Turbo, demande=%s',bool(s))
+                        logging.info('Wake: reconnu Turbo, demande=%s',bool(s))
                         owner=i;owner_until=time.monotonic()+90
                         app.events.put(('wake',sd.query_devices(i)['name']))
-                    else:s=engine.transcribe(raw)
+                    elif wake_match(s) is not None:
+                        s=strip_wake(s)
                     owner_until=time.monotonic()+90
                     if s:
                         logging.info('Demande reconnue, remise à l application')
@@ -210,4 +206,4 @@ def listen(app):
                 except Exception as e:app.events.put(('error',str(e)))
     except Exception as e:app.events.put(('error','Micro : '+str(e)))
     finally:
-        close_all();base.close();large.close()
+        close_all();large.close()
