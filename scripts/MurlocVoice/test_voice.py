@@ -48,6 +48,16 @@ class VoiceTests(unittest.TestCase):
         from router import find_computer_wake
         self.assertEqual(find_computer_wake("bruit de fond. Bonjour ordinateur, raconte une blague"),(True,"raconte une blague"))
         self.assertEqual(find_computer_wake("Bonjour les amis"),(False,""))
+    def test_barge_signal(self):
+        import queue,threading
+        from app import App
+        app=App.__new__(App);app.interrupted=False;app.stop_audio=threading.Event();app.events=queue.Queue()
+        app.interrupt_audio("micro")
+        self.assertTrue(app.interrupted)
+        self.assertTrue(app.stop_audio.is_set())
+        self.assertEqual(app.events.get_nowait(),("barge","micro"))
+        app.interrupt_audio("micro")
+        self.assertTrue(app.events.empty())
     def test_computer_wake(self):
         from router import split_computer_wake
         self.assertEqual(split_computer_wake("Bonjour ordinateur, fais-moi une blague."),(True,"fais-moi une blague."))

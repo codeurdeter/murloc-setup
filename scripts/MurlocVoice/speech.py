@@ -81,7 +81,7 @@ def synthesize(text,path):
             finally:stream.Close()
         finally:pythoncom.CoUninitialize()
 
-def speak(text,source=None,volume=75):
+def speak(text,source=None,volume=75,stop=None):
     if not text.strip() or volume==0:return
     outputs=output_devices()
     overrides={}
@@ -100,7 +100,9 @@ def speak(text,source=None,volume=75):
         data*=volume/100
         if src_channels==1 and channels==2:data=np.repeat(data,2,axis=1)
         elif src_channels==2 and channels==1:data=data.mean(axis=1,keepdims=True)
-        out.write(data)
+        for pos in range(0,len(data),max(1,target//20)):
+            if stop is not None and stop.is_set():out.abort();return
+            out.write(data[pos:pos+max(1,target//20)])
     # Piper yields one sentence at a time; playback starts without waiting for
     # a full reply WAV. Fall back only if no speech has yet been played.
     played=False;t=time.monotonic()
@@ -108,11 +110,13 @@ def speak(text,source=None,volume=75):
         voice=warm_voice()
         with sd.OutputStream(device=device,samplerate=target,channels=channels,dtype='float32') as out:
             for chunk in voice.synthesize(text[:3500]):
+                if stop is not None and stop.is_set():out.abort();return
                 if not played:logging.info('TTS premier audio %.2fs',time.monotonic()-t)
                 played=True
                 play(chunk.audio_int16_bytes,chunk.sample_rate,chunk.sample_channels,out)
         return
     except Exception:
+        if stop is not None and stop.is_set():return
         if played:raise
     with tempfile.TemporaryDirectory() as d:
         path=Path(d)/'reply.wav';synthesize(text[:3500],path)
@@ -148,7 +152,8 @@ def listen(app):
         from vosk import KaldiRecognizer
         return KaldiRecognizer(vosk_model,16000,json.dumps(['bonjour ordinateur','bonjour l ordinateur','[unk]'],ensure_ascii=False))
 
-    owner=None;deadline=0;generation=0;blocked=False
+    owner=None;deadline=0;generation=0;blocked=False;pending=None
+    completed=queue.Queue()
     large=Whisper(FULL,6)
     base=Whisper(BASE,2)
     fallback_jobs=queue.Queue(maxsize=1);fallback_hits=queue.Queue(maxsize=4)
@@ -169,7 +174,7 @@ def listen(app):
             stamp=time.monotonic();raw=bytes(data)
             ring.append((stamp,raw))
             while ring and stamp-ring[0][0]>600:ring.popleft()
-            if not app.speaking and not app.busy:
+            if not app.busy or app.speaking or app.interrupted:
                 try:events.put_nowait((i,raw,rate,stamp,d['name']))
                 except queue.Full:pass
         stream=sd.RawInputStream(device=i,samplerate=rate,channels=1,dtype='int16',blocksize=max(1,rate//10),callback=cb)
@@ -179,7 +184,7 @@ def listen(app):
             try:stream.close()
             except Exception:pass
     def newstate():
-        return dict(stream=spotter.stream(),origin=None,history=deque(maxlen=90),chunks=[],silence=0,floor=100,resample=None,first=False,cut=0,vad=webrtcvad.Vad(3),quiet=0,last_probe=0,voice_blocks=deque(maxlen=32),vosk=None,vosk_prev='',vosk_count=0)
+        return dict(stream=spotter.stream(),origin=None,history=deque(maxlen=90),chunks=[],silence=0,floor=100,resample=None,first=False,cut=0,vad=webrtcvad.Vad(3),quiet=0,last_probe=0,voice_blocks=deque(maxlen=32),levels=deque(maxlen=100),vosk=None,vosk_prev='',vosk_count=0)
     def refresh():
         close_all();streams.clear();states.clear();names.clear()
         while not events.empty():
@@ -192,8 +197,8 @@ def listen(app):
             except Exception as e:app.events.put(('error','Micro '+d['name']+' : '+str(e)))
         app.events.put(('ready','Micros actifs : '+', '.join(names.values()) if streams else 'Aucun micro WASAPI disponible'))
     def rearm():
-        nonlocal owner,deadline,generation
-        owner=None;deadline=0;generation+=1
+        nonlocal owner,deadline,generation,pending
+        owner=None;deadline=0;generation+=1;pending=None
         for i in list(states):states[i]=newstate()
         while not segments.empty():
             try:segments.get_nowait()
@@ -216,7 +221,7 @@ def listen(app):
         while not app.closed:
             try:gen,name,raw,first,cut=segments.get(timeout=.2)
             except queue.Empty:continue
-            if gen!=generation or not app.on or app.busy or app.speaking:continue
+            if gen!=generation or not app.on or ((app.busy or app.speaking) and not app.interrupted):continue
             try:
                 app.events.put(('audio_phase','transcribe'))
                 large.processing=True
@@ -225,27 +230,33 @@ def listen(app):
                     text=large.transcribe(raw)
                     if first=='fallback':
                         found,text=find_computer_wake(text)
-                        if not found:logging.info('Réveil secours non confirmé par Turbo')
+                        if not found:logging.info('Réveil secours non confirmé par Large V3')
                     while True:
                         matched,rest=split_computer_wake(text)
                         if not matched:break
                         text=rest
                     if norm(text) in ('bonjour','ordinateur','bonjour ordinateur','bonjour l ordinateur','ordinnateur','nateur','teur'):text=''
                 finally:large.processing=False
-                if gen!=generation or not app.on or app.busy or app.speaking:continue
+                if gen!=generation or not app.on or ((app.busy or app.speaking) and not app.interrupted):continue
                 if text.strip():
                     logging.info('Demande reconnue après KWS')
                     app.events.put(('heard',text))
+                    completed.put((gen,True))
                     time.sleep(.2)
                 else:
                     logging.info('Réveil seul : écoute silencieuse')
                     app.events.put(('audio_phase','capture'))
+                    completed.put((gen,False))
                     # No CLI call. The same microphone may provide the request.
-            except Exception as e:app.events.put(('error',str(e)))
+            except Exception as e:
+                completed.put((gen,False));app.events.put(('error',str(e)))
     def submit(name,raw,first,cut):
+        nonlocal pending
+        if pending==generation:return
         if segments.full():
             logging.warning('File audio saturée : segment non envoyé');return
         app.events.put(('audio_phase','transcribe'))
+        pending=generation
         segments.put_nowait((generation,name,raw,first,cut))
     try:
         logging.info('KWS Sherpa-ONNX actif : Bonjour ordinateur')
@@ -259,16 +270,23 @@ def listen(app):
         threading.Thread(target=warm,daemon=True).start()
         while not app.closed:
             now=time.monotonic()
+            while True:
+                try:done_gen,was_sent=completed.get_nowait()
+                except queue.Empty:break
+                if done_gen==generation:
+                    pending=None;deadline=now+(15 if was_sent else 12)
             if not app.on:
                 for ring in rings.values():ring.clear()
-            if not app.on or app.busy or app.speaking:
+            playing=app.speaking and not app.interrupted
+            if not app.on or ((app.busy or app.speaking) and not app.interrupted):
                 if not blocked:rearm();blocked=True
-                while not events.empty():
-                    try:events.get_nowait()
-                    except queue.Empty:break
-                time.sleep(.05);continue
-            if blocked:blocked=False;rearm()
-            if owner is not None and not getattr(large,'processing',False) and segments.empty() and (now>deadline or (not app.awake and now>deadline-59)):
+                if not app.on or not playing:
+                    while not events.empty():
+                        try:events.get_nowait()
+                        except queue.Empty:break
+                    time.sleep(.05);continue
+            elif blocked:blocked=False;rearm()
+            if owner is not None and pending is None and not getattr(large,'processing',False) and segments.empty() and (now>deadline or (not app.awake and now>deadline-14)):
                 rearm();app.events.put(('audio_phase','idle'))
             if now-last_scan>45 and owner is None and all(x['quiet']>=10 for x in states.values()) and not getattr(large,'processing',False):
                 refresh();last_scan=now
@@ -278,8 +296,12 @@ def listen(app):
             x=states[i]
             if rate!=16000:data,x['resample']=audioop.ratecv(data,2,1,rate,16000,x['resample'])
             rms=audioop.rms(data,2);voice=speech_block(x['vad'],data)
+            x['levels'].append(rms)
+            noise=float(np.percentile(x['levels'],20)) if len(x['levels'])>=20 else x['floor']
             if not voice:x['floor']=.96*x['floor']+.04*rms
-            loud=voice
+            # At max Windows gain, even steady background noise can fool VAD.
+            # Only gate the end-of-command, never the wake-word detectors.
+            loud=voice and (owner is None or rms>=max(70,min(noise*1.35,noise+450)))
             x['quiet']=0 if loud else x['quiet']+1
             x['voice_blocks'].append(loud)
             if owner is None or name==owner:
@@ -310,7 +332,7 @@ def listen(app):
                 if not result and owner is None:
                     # An independent, cheap local transcription is used only
                     # to find the explicit wake phrase, never for the request.
-                    if t-x['last_probe']>=(3.0 if vosk_model is not None else 1.8) and sum(x['voice_blocks'])>=8:
+                    if not playing and t-x['last_probe']>=(3.0 if vosk_model is not None else 1.8) and sum(x['voice_blocks'])>=8:
                         hist=list(x['history'])[-32:]
                         if len(hist)>=16:
                             try:fallback_jobs.put_nowait((generation,name,hist[0][0],hist[-1][0],b''.join(pcm for ts,pcm in hist)));x['last_probe']=t
@@ -322,9 +344,11 @@ def listen(app):
                     if hit and hit[0]==generation and hit[1]==name and t-hit[3]<5:
                         previous=[(ts,pcm) for ts,pcm in x['history'] if ts>=hit[2]]
                         if previous:
-                            generation+=1;owner=name;deadline=now+60
+                            generation+=1;pending=None;owner=name;deadline=now+15
                             x['chunks']=[pcm for ts,pcm in previous];x['first']='fallback';x['cut']=0;x['silence']=min(x['quiet'],7)
-                            logging.info('Wake détecté par secours local (%s)',name);app.events.put(('wake',name))
+                            logging.info('Wake détecté par secours local (%s)',name)
+                            if playing:app.interrupt_audio(name);blocked=False
+                            else:app.events.put(('wake',name))
                             x['stream']=spotter.stream();x['origin']=None
                     continue
                 if result:
@@ -335,27 +359,31 @@ def listen(app):
                     if not previous:previous=[(t,data)]
                     clip_start=previous[0][0]-len(previous[0][1])/32000
                     x['chunks']=[pcm for ts,pcm in previous];x['cut']=max(0,int((end-clip_start)*16000)*2)
-                    generation+=1
-                    x['silence']=0;x['first']=True;owner=name;deadline=now+60
+                    generation+=1;pending=None
+                    x['silence']=0;x['first']=True;owner=name;deadline=now+15
                     logging.info('KWS détecté : Bonjour ordinateur (%s)',name)
-                    app.events.put(('wake',name))
+                    if playing:app.interrupt_audio(name);blocked=False
+                    else:app.events.put(('wake',name))
                     x['stream']=spotter.stream();x['origin']=None
                     continue
             if name!=owner:continue
+            if pending==generation:continue
             if not x['chunks'] and not loud:continue
             if not x['chunks']:
                 x['chunks']=[pcm for ts,pcm in list(x['history'])[-5:-1]]
                 x['history'].clear()
             x['chunks'].append(data)
+            if loud:deadline=now+15
             x['silence']=0 if loud else x['silence']+1
             if x['silence']>=7 or len(x['chunks'])>=300:
                 raw=b''.join(x['chunks']);first=x['first'];cut=x['cut']
+                if x['silence']>=7 and len(raw)>32000:raw=raw[:-min(16000,(x['silence']-2)*3200)]
                 x['chunks']=[];x['silence']=0;x['first']=False;x['cut']=0;x['history'].clear()
                 if len(raw)>=14000:
                     logging.info('Fin de segment : %.2fs audio, %s',len(raw)/32000,'silence vocal' if x['quiet']>=6 else 'limite')
                     app.events.put(('audio_phase','transcribe'))
                     submit(name,raw,first,cut)
-                deadline=now+60
+                deadline=now+15
     except Exception as e:app.events.put(('error','Micro/KWS : '+str(e)));logging.exception('Échec capture KWS')
     finally:
         close_all();large.close();base.close()

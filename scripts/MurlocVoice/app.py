@@ -11,7 +11,7 @@ NAMES={'claude':'Claude','codex':'ChatGPT Codex','agy':'Google Gemini'}
 class App:
     def __init__(self):
         self.root=tk.Tk();self.root.title('Murloc Voice');self.root.geometry('760x580');self.root.protocol('WM_DELETE_WINDOW',self.root.iconify)
-        self.on=True;self.speaking=False;self.busy=False;self.closed=False;self.awake=0;self.audio_phase='idle'
+        self.on=True;self.speaking=False;self.busy=False;self.closed=False;self.awake=0;self.audio_phase='idle';self.interrupted=False;self.stop_audio=threading.Event();self.deferred=None
         self.selected=None;self.last=None;self.source=None;self.volume=75;self.dictating=False;self.parts=[];self.events=queue.Queue();self.tts=queue.Queue()
         try:self.last=json.loads((ROOT/'last.json').read_text(encoding='utf-8'))
         except Exception:pass
@@ -43,13 +43,19 @@ class App:
         self.on=not self.on;self.awake=0;self.audio_phase='idle';self.selected=None;self.dictating=False;self.parts=[];self.state.set('Micro actif' if self.on else 'Micro coupé')
     def write(self,s):
         self.log.configure(state='normal');self.log.insert('end',s+'\n\n');self.log.see('end');self.log.configure(state='disabled')
-    def say(self,s):self.write(s);self.state.set('Réponse vocale en cours…');self.speaking=True;self.tts.put((s,self.source,self.volume))
+    def say(self,s):
+        if self.interrupted and not self.busy:self.interrupted=False;self.stop_audio=threading.Event()
+        self.write(s);self.state.set('Réponse vocale en cours…');self.speaking=True;self.tts.put((s,self.source,self.volume))
+    def interrupt_audio(self,source):
+        if self.interrupted:return
+        self.interrupted=True;self.stop_audio.set()
+        self.events.put(('barge',source))
     def voice(self):
         try:warm_voice()
         except Exception:logging.warning('Préchargement Piper indisponible')
         while not self.closed:
             s,source,volume=self.tts.get();self.speaking=True
-            try:speak(s,source,volume)
+            try:speak(s,source,volume,self.stop_audio)
             except Exception as e:self.events.put(('error','Synthèse : '+str(e)))
             finally:
                 self.speaking=not self.tts.empty()
@@ -66,7 +72,7 @@ class App:
         if not unlocked():
             logging.info('Envoi bloqué : Windows verrouillé')
             self.say('Windows verrouillé. Déverrouille le PC pour lancer une IA en mode YOLO.');return
-        self.busy=True;self.state.set('IA : réflexion en cours…');source=self.source;volume=self.volume
+        self.interrupted=False;self.stop_audio=threading.Event();self.busy=True;self.state.set('IA : réflexion en cours…');source=self.source;volume=self.volume
         logging.info('Demande envoyée au routeur')
         def work():
             try:
@@ -120,28 +126,44 @@ class App:
         while True:
             try:k,v=self.events.get_nowait()
             except queue.Empty:break
-            if k=='wake':
+            if k=='barge':
+                while True:
+                    try:self.tts.get_nowait()
+                    except queue.Empty:break
+                self.source=v;self.awake=time.monotonic()+60;self.audio_phase='capture'
+                self.state.set('Écoute active : réponse interrompue')
+                logging.info('Interruption de la réponse vocale par réveil')
+            elif k=='wake':
                 if self.on:
                     self.source=v;self.awake=time.monotonic()+60;self.audio_phase='capture';self.state.set('Écoute active : '+v)
             elif k=='audio_phase':
-                if self.on and not self.busy and not self.speaking:
+                if self.on and (self.interrupted or (not self.busy and not self.speaking)):
                     self.audio_phase=v
+                    if v=='idle':self.awake=0;self.selected=None
                     labels={'capture':'Écoute active : parle maintenant','transcribe':'Transcription en cours…','idle':'En attente de Bonjour ordinateur'}
                     self.state.set(labels.get(v,v))
             elif k=='heard':
                 if self.on:
-                    self.awake=time.monotonic()+60;self.audio_phase='capture';self.state.set('Écoute active : parle maintenant');self.handle(v)
+                    self.awake=time.monotonic()+60;self.audio_phase='capture';self.state.set('Écoute active : parle maintenant')
+                    if self.busy and self.interrupted:self.deferred=v;self.state.set('Demande prête : IA précédente en cours')
+                    else:self.handle(v)
             elif k=='ready':
                 if self.on and not self.awake and not self.busy and not self.speaking:self.state.set('En attente de Bonjour ordinateur')
                 logging.info(v)
             elif k=='say':self.say(v)
             elif k=='notice':self.write(v)
             elif k=='speech_chunk':
-                self.state.set('Réponse vocale en cours…');self.speaking=True;self.tts.put(v)
+                if not self.interrupted:self.state.set('Réponse vocale en cours…');self.speaking=True;self.tts.put(v)
             elif k=='playback_done':
-                if self.on and not self.speaking:self.state.set('IA : réflexion en cours…' if self.busy else ('Écoute active : parle maintenant' if self.awake else 'En attente de Bonjour ordinateur'))
+                if self.on and not self.speaking and not self.interrupted:self.state.set('IA : réflexion en cours…' if self.busy else ('Écoute active : parle maintenant' if self.awake else 'En attente de Bonjour ordinateur'))
             elif k=='error':self.write(v);self.state.set('Diagnostic : '+v[:90]);logging.warning('Erreur locale audio ou périphérique')
-            elif k=='fail':logging.warning('Échec CLI');self.busy=False;self.state.set('Erreur distante');self.write(v);self.say('La demande a échoué. Vérifie le quota ou choisis une autre IA. Aucun renvoi automatique.')
+            elif k=='fail':
+                logging.warning('Échec CLI');self.busy=False;self.write(v)
+                if self.interrupted:
+                    if self.deferred:
+                        prompt=self.deferred;self.deferred=None;self.handle(prompt)
+                    else:self.state.set('Écoute active : parle maintenant')
+                else:self.state.set('Erreur distante');self.say('La demande a échoué. Vérifie le quota ou choisis une autre IA. Aucun renvoi automatique.')
             elif k=='answer':
                 c,text,sid,streamed,source,volume=v;self.busy=False;self.audio_phase='idle';self.state.set('Réponse vocale en cours…' if self.speaking or not streamed else 'En attente de Bonjour ordinateur')
                 if sid:
@@ -150,9 +172,14 @@ class App:
                         tmp=ROOT/'last.json.tmp';tmp.write_text(json.dumps(self.last),encoding='utf-8');tmp.replace(ROOT/'last.json')
                     except OSError as e:self.write('Session non sauvegardée : '+str(e))
                 self.write(text)
-                if not streamed:
-                    self.speaking=True;self.tts.put((text,source,volume))
-                if not sid:self.say('Identifiant de conversation non reçu, reprise indisponible.')
+                if self.interrupted:
+                    self.state.set('Transcription en cours…' if self.audio_phase=='transcribe' else ('Écoute active : parle maintenant' if self.awake else 'En attente de Bonjour ordinateur'))
+                    if self.deferred:
+                        prompt=self.deferred;self.deferred=None;self.handle(prompt)
+                else:
+                    if not streamed:
+                        self.speaking=True;self.tts.put((text,source,volume))
+                    if not sid:self.say('Identifiant de conversation non reçu, reprise indisponible.')
         if self.awake and time.monotonic()>=self.awake and not self.busy and not self.speaking and self.audio_phase!='transcribe':
             self.awake=0;self.selected=None;self.dictating=False;self.parts=[]
             if self.on:self.state.set('En attente de Bonjour ordinateur')

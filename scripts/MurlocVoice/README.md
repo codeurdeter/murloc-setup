@@ -58,3 +58,9 @@ Test synthétique Vosk : deux phrases contenant le réveil reconnues, deux témo
 
 ### Essai Large V3 complet
 Le modèle de transcription est désormais Large V3 Q5 complet, 6 threads CPU, contexte audio court conservé. Les trois détecteurs de réveil et le VAD ne changent pas. Le modèle Turbo reste disponible sur disque pour comparaison. Ne pas lancer deux transcriptions lourdes simultanément sur les quatre cœurs physiques sans benchmark : la contention peut augmenter la latence.
+
+### Fin de parole adaptative
+Le VAD est complété après réveil par un seuil de niveau relatif au 20e percentile des dix dernières secondes, plafonné pour ne pas écarter systématiquement les voix faibles. Les détecteurs de réveil reçoivent toujours le signal brut. Une seule demande est transcrite à la fois ; le tampon continue pendant la transcription mais les segments parasites ne sont pas mis en file. Sans demande après le réveil, retour en veille après 12–15 s. Le comportement en environnement réel reste à valider.
+
+### Interrompre la lecture
+Dire « Bonjour ordinateur » pendant la réponse arrête la lecture et vide les phrases en attente ; Sherpa et Vosk restent actifs durant la lecture, sans lancer Base en parallèle. Le lecteur vérifie l’annulation par blocs de 50 ms, hors temps de détection et latence du périphérique. La demande suivante est capturée immédiatement ; si le CLI précédent travaille encore, elle attend sa fin, sans annuler une opération potentiellement en cours. Aucun signal vocal de réveil. Pas d’annulation d’écho acoustique : risque de faux réveil si les haut-parleurs prononcent le mot-clé. Test unitaire du signal d’arrêt, validation physique à réaliser.
