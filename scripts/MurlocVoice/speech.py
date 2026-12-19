@@ -133,6 +133,21 @@ def listen(app):
     from collections import deque
     from kws import WakeSpotter
     spotter=WakeSpotter()
+    vosk_model=None
+    def load_vosk():
+        nonlocal vosk_model
+        model_path=MODELS/'vosk-model-small-fr-0.22'
+        try:
+            if not (model_path/'am'/'final.mdl').is_file():return
+            from vosk import Model,SetLogLevel
+            SetLogLevel(-1);vosk_model=Model(str(model_path))
+            logging.info('Détecteur Vosk français prêt')
+        except Exception:logging.exception('Vosk non disponible')
+    def vosk_stream():
+        if vosk_model is None:return None
+        from vosk import KaldiRecognizer
+        return KaldiRecognizer(vosk_model,16000,json.dumps(['bonjour ordinateur','bonjour l ordinateur','[unk]'],ensure_ascii=False))
+
     owner=None;deadline=0;generation=0;blocked=False
     large=Whisper(LARGE,6)
     base=Whisper(BASE,2)
@@ -164,7 +179,7 @@ def listen(app):
             try:stream.close()
             except Exception:pass
     def newstate():
-        return dict(stream=spotter.stream(),origin=None,history=deque(maxlen=90),chunks=[],silence=0,floor=100,resample=None,first=False,cut=0,vad=webrtcvad.Vad(3),quiet=0,last_probe=0,voice_blocks=deque(maxlen=32))
+        return dict(stream=spotter.stream(),origin=None,history=deque(maxlen=90),chunks=[],silence=0,floor=100,resample=None,first=False,cut=0,vad=webrtcvad.Vad(3),quiet=0,last_probe=0,voice_blocks=deque(maxlen=32),vosk=None,vosk_prev='',vosk_count=0)
     def refresh():
         close_all();streams.clear();states.clear();names.clear()
         while not events.empty():
@@ -203,6 +218,7 @@ def listen(app):
             except queue.Empty:continue
             if gen!=generation or not app.on or app.busy or app.speaking:continue
             try:
+                app.events.put(('audio_phase','transcribe'))
                 large.processing=True
                 try:
                     # Decode only the captured utterance, not the ten-minute buffer.
@@ -223,17 +239,20 @@ def listen(app):
                     time.sleep(.2)
                 else:
                     logging.info('Réveil seul : écoute silencieuse')
+                    app.events.put(('audio_phase','capture'))
                     # No CLI call. The same microphone may provide the request.
             except Exception as e:app.events.put(('error',str(e)))
     def submit(name,raw,first,cut):
         if segments.full():
             logging.warning('File audio saturée : segment non envoyé');return
+        app.events.put(('audio_phase','transcribe'))
         segments.put_nowait((generation,name,raw,first,cut))
     try:
         logging.info('KWS Sherpa-ONNX actif : Bonjour ordinateur')
         refresh();last_scan=time.monotonic()
         threading.Thread(target=recognize,daemon=True).start()
         threading.Thread(target=fallback,daemon=True).start()
+        threading.Thread(target=load_vosk,daemon=True).start()
         def warm():
             try:large.start()
             except Exception:app.events.put(('error','Préchargement Whisper échoué'))
@@ -249,7 +268,8 @@ def listen(app):
                     except queue.Empty:break
                 time.sleep(.05);continue
             if blocked:blocked=False;rearm()
-            if owner is not None and (now>deadline or (not app.awake and now>deadline-59 and not getattr(large,'processing',False))):rearm()
+            if owner is not None and not getattr(large,'processing',False) and segments.empty() and (now>deadline or (not app.awake and now>deadline-59)):
+                rearm();app.events.put(('audio_phase','idle'))
             if now-last_scan>45 and owner is None and all(x['quiet']>=10 for x in states.values()) and not getattr(large,'processing',False):
                 refresh();last_scan=now
             try:i,data,rate,t,name=events.get(timeout=.1)
@@ -257,7 +277,9 @@ def listen(app):
             if i not in states:continue
             x=states[i]
             if rate!=16000:data,x['resample']=audioop.ratecv(data,2,1,rate,16000,x['resample'])
-            rms=audioop.rms(data,2);loud=speech_block(x['vad'],data)
+            rms=audioop.rms(data,2);voice=speech_block(x['vad'],data)
+            if not voice:x['floor']=.96*x['floor']+.04*rms
+            loud=voice
             x['quiet']=0 if loud else x['quiet']+1
             x['voice_blocks'].append(loud)
             if owner is None or name==owner:
@@ -265,10 +287,30 @@ def listen(app):
                 x['history'].append((t,data))
                 if x['origin'] is None:x['origin']=t-len(data)/32000
                 result=spotter.feed(x['stream'],data)
+                if not result and owner is None and vosk_model is not None:
+                    try:
+                        if x['vosk'] is None:x['vosk']=vosk_stream()
+                        rec=x['vosk']
+                        final=rec.AcceptWaveform(data)
+                        txt=json.loads(rec.Result() if final else rec.PartialResult()).get('text' if final else 'partial','')
+                        matched,_=find_computer_wake(txt)
+                        if matched:
+                            x['vosk_count']=x['vosk_count']+1 if txt==x['vosk_prev'] else 1
+                            if final or x['vosk_count']>=2:
+                                # Route through the conservative fallback path:
+                                # the full transcription must confirm the phrase.
+                                try:fallback_hits.put_nowait((generation,name,t-3.5,t))
+                                except queue.Full:pass
+                                x['vosk']=vosk_stream();x['vosk_count']=0
+                                logging.info('Vosk : candidat Bonjour ordinateur')
+                        else:x['vosk_count']=0
+                        x['vosk_prev']=txt
+                    except Exception:
+                        logging.exception('Vosk désactivé après erreur');vosk_model=None
                 if not result and owner is None:
                     # An independent, cheap local transcription is used only
                     # to find the explicit wake phrase, never for the request.
-                    if t-x['last_probe']>=1.8 and sum(x['voice_blocks'])>=8:
+                    if t-x['last_probe']>=(3.0 if vosk_model is not None else 1.8) and sum(x['voice_blocks'])>=8:
                         hist=list(x['history'])[-32:]
                         if len(hist)>=16:
                             try:fallback_jobs.put_nowait((generation,name,hist[0][0],hist[-1][0],b''.join(pcm for ts,pcm in hist)));x['last_probe']=t
@@ -311,6 +353,7 @@ def listen(app):
                 x['chunks']=[];x['silence']=0;x['first']=False;x['cut']=0;x['history'].clear()
                 if len(raw)>=14000:
                     logging.info('Fin de segment : %.2fs audio, %s',len(raw)/32000,'silence vocal' if x['quiet']>=6 else 'limite')
+                    app.events.put(('audio_phase','transcribe'))
                     submit(name,raw,first,cut)
                 deadline=now+60
     except Exception as e:app.events.put(('error','Micro/KWS : '+str(e)));logging.exception('Échec capture KWS')

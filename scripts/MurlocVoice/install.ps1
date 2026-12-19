@@ -37,6 +37,10 @@ Fetch ($kws+'decoder-epoch-20-avg-2-chunk-16-left-64.onnx') 'models\kws-fr\decod
 Fetch ($kws+'joiner-epoch-20-avg-2-chunk-16-left-64.int8.onnx') 'models\kws-fr\joiner-epoch-20-avg-2-chunk-16-left-64.int8.onnx' 163417
 Fetch ($kws+'tokens.txt') 'models\kws-fr\tokens.txt' 4983
 Fetch ($kws+'bpe.model') 'models\kws-fr\bpe.model' 247312
+if(-not (Test-Path 'models\vosk-model-small-fr-0.22\am\final.mdl')){
+    Fetch 'https://alphacephei.com/vosk/models/vosk-model-small-fr-0.22.zip' 'downloads\vosk-model-small-fr-0.22.zip' 42233323
+    Expand-Archive -LiteralPath 'downloads\vosk-model-small-fr-0.22.zip' -DestinationPath models -Force
+}
 $voice='https://huggingface.co/rhasspy/piper-voices/resolve/main/fr/fr_FR/siwis/medium/'
 Fetch ($voice+'fr_FR-siwis-medium.onnx') 'models\fr_FR-siwis-medium.onnx' 63221984
 Fetch ($voice+'fr_FR-siwis-medium.onnx.json') 'models\fr_FR-siwis-medium.onnx.json' 6369
