@@ -238,11 +238,34 @@ class App:
         if not self.closed:self.root.after(100,self.tick)
 if __name__=='__main__':
     import ctypes
+    from ctypes import wintypes
     k=ctypes.WinDLL('kernel32',use_last_error=True)
-    k.CreateMutexW.restype=ctypes.c_void_p
-    mutex=k.CreateMutexW(None,False,'Local\\MurlocVoiceSingleInstance')
-    if mutex and ctypes.get_last_error()!=183:
-        try:App().root.mainloop()
-        except Exception:
-            logging.exception('Erreur de démarrage')
-            raise
+    # Session zero is reserved for services, not the interactive assistant.
+    # A Local mutex alone permits duplicate instances in different sessions.
+    k.ProcessIdToSessionId.argtypes=[wintypes.DWORD,ctypes.POINTER(wintypes.DWORD)]
+    k.ProcessIdToSessionId.restype=wintypes.BOOL
+    session=wintypes.DWORD()
+    if not k.ProcessIdToSessionId(k.GetCurrentProcessId(),ctypes.byref(session)) or session.value==0:
+        logging.warning('Demarrage refuse : session Windows non interactive')
+        sys.exit(0)
+    k.CreateMutexW.argtypes=[ctypes.c_void_p,wintypes.BOOL,wintypes.LPCWSTR]
+    k.CreateMutexW.restype=wintypes.HANDLE
+    k.CloseHandle.argtypes=[wintypes.HANDLE]
+    handles=[]
+    try:
+        # Keep the existing local name for compatibility with running versions.
+        for name in (r'Local\MurlocVoiceSingleInstance',r'Global\MurlocVoiceSingleInstance'):
+            ctypes.set_last_error(0)
+            mutex=k.CreateMutexW(None,False,name)
+            error=ctypes.get_last_error()
+            if mutex:handles.append(mutex)
+            if not mutex or error==183:
+                logging.info('Demarrage refuse : instance Murloc Voice existante ou verrou inaccessible')
+                sys.exit(0)
+        logging.info('Murloc Voice : session Windows %s',session.value)
+        App().root.mainloop()
+    except Exception:
+        logging.exception('Erreur de démarrage')
+        raise
+    finally:
+        for mutex in reversed(handles):k.CloseHandle(mutex)
