@@ -12,7 +12,7 @@ class VoiceTests(unittest.TestCase):
     def test_speech_segments(self):
         from speech_lang import speech_segments
         from speech import Whisper,FULL,BASE
-        self.assertEqual(Whisper(FULL,8).language,'auto')
+        self.assertEqual(Whisper(FULL,8).language,'fr')
         self.assertEqual(Whisper(BASE,2).language,'fr')
         text="Voici la réponse à ta question. I have checked the files and everything is working. Já verifiquei os ficheiros e está tudo a funcionar corretamente."
         self.assertEqual([lang for lang,_ in speech_segments(text)],['fr','en','pt'])
@@ -30,6 +30,11 @@ class VoiceTests(unittest.TestCase):
         for text,lang in examples:
             self.assertEqual(detect_language(text),lang,text)
         self.assertEqual(speech_segments("Le backend utilise un thread pool. Everything is ready."),[('fr',"Le backend utilise un thread pool."),('en',"Everything is ready.")])
+    def test_whisper_language_metadata(self):
+        from speech import transcription_language,Whisper,FULL
+        self.assertEqual(Whisper(FULL,8).language,'fr')
+        for value,expected in [('french','fr'),('english','en'),('Portuguese','pt'),('pt','pt'),('unknown','fr'),(None,'fr')]:
+            self.assertEqual(transcription_language(value),expected)
     def test_end(self):
         self.assertEqual(strip_end("Explique Python, fin Murloc."), "Explique Python")
         self.assertEqual(strip_end("Fin Murloc"), "")

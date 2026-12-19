@@ -27,7 +27,7 @@ VOICE=MODELS/'fr_FR-tom-medium.onnx'
 FLAGS=0x08000000
 class Whisper:
     def __init__(self,model,threads):
-        self.model=model;self.language='auto' if model==FULL else 'fr';self.threads=threads;self.proc=None;self.port=None;self.lock=threading.RLock()
+        self.model=model;self.language='fr';self.threads=threads;self.proc=None;self.port=None;self.lock=threading.RLock()
     def close(self):
         if self.proc and self.proc.poll() is None:self.proc.terminate()
     def start(self):
@@ -46,18 +46,24 @@ class Whisper:
             except OSError:time.sleep(.25)
         self.close()
         raise RuntimeError('Whisper non prêt')
-    def transcribe(self,raw):
+    def transcribe(self,raw,language=None,return_language=False):
         self.start();t=time.monotonic();buf=io.BytesIO()
+        language=language or self.language
         with wave.open(buf,'wb') as w:w.setparams((1,2,16000,0,'NONE','not compressed'));w.writeframes(raw)
         # Whisper's default encoder context covers 30 seconds; shrink to the
         # actual clip plus a 2-second safety margin, capped at model capacity.
         ctx=min(1500,max(128,((len(raw)//640+64+31)//32)*32))
         session=requests.Session();session.trust_env=False
-        try:r=session.post(f'http://127.0.0.1:{self.port}/inference',files={'file':('audio.wav',buf.getvalue(),'audio/wav')},data={'language':self.language,'response_format':'json','temperature':'0.0','audio_ctx':str(ctx),'best_of':'1'},timeout=180)
+        try:r=session.post(f'http://127.0.0.1:{self.port}/inference',files={'file':('audio.wav',buf.getvalue(),'audio/wav')},data={'language':language,'response_format':'verbose_json' if return_language else 'json','temperature':'0.0','audio_ctx':str(ctx),'best_of':'1'},timeout=180)
         finally:session.close()
-        r.raise_for_status();text=r.json()['text'].strip()
+        r.raise_for_status();result=r.json();text=result['text'].strip()
         logging.info('STT %s audio %.2fs traitement %.2fs',self.model.name,len(raw)/32000,time.monotonic()-t)
+        if return_language:return text,result.get('language','')
         return text
+
+def transcription_language(value):
+    return {'fr':'fr','french':'fr','en':'en','english':'en','pt':'pt','portuguese':'pt'}.get(str(value).strip().lower(),'fr')
+
 def output_devices():
     apis=sd.query_hostapis()
     return {i:d['name'] for i,d in enumerate(sd.query_devices()) if d['max_output_channels']>0 and 'WASAPI' in apis[d['hostapi']]['name']}
@@ -321,7 +327,17 @@ def listen(app):
                 if final:app.events.put(('audio_phase','transcribe'))
                 large.processing=True
                 try:
-                    text=large.transcribe(raw)
+                    # Never run expensive language detection on Large V3.
+                    # Base is already warm for wake detection. Use its language
+                    # metadata only, not its less accurate transcript.
+                    language='fr'
+                    try:
+                        sample=raw[cut:] if cut>0 and len(raw)-cut>=32000 else raw
+                        _,detected=base.transcribe(sample[:160000],language='auto',return_language=True)
+                        language=transcription_language(detected)
+                    except Exception:logging.warning('Détection de langue Base indisponible ; français conservé')
+                    logging.info('Langue de transcription : %s',language)
+                    text=large.transcribe(raw,language=language)
                     if first=='fallback':
                         found,text=find_computer_wake(text)
                         if not found:logging.info('Réveil secours non confirmé par Large V3')
