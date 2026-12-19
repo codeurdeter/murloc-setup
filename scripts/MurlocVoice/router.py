@@ -4,12 +4,47 @@ DEFAULT={'provider':'claude','model':'sonnet','effort':None}
 ALIASES={'claude':'claude','claude code':'claude','chatgpt':'codex','chat gpt':'codex','codex':'codex','google':'agy','gemini':'agy','agy':'agy','a g y':'agy','antigravity':'agy'}
 def norm(s):
     return ' '.join(re.findall(r'[a-z0-9]+',unicodedata.normalize('NFKD',s.lower()).encode('ascii','ignore').decode()))
-WAKE=re.compile(r'^(?:hey |he |eh |et |salut )?(?:murloc|murlock|mur loc|mur lock|merloc|mureloc|murelac|murlok)\b')
-WAKE_RAW=re.compile(r'^\s*(?:(?:hey|hé|eh|et|salut)[\s,.-]+)?(?:murloc[k]?|mur\s*lo[c k]+|merloc|mureloc|murelac|murlok)\b',re.I)
-END_RAW=re.compile(r'\bfin[\s,.-]+(?:murloc[k]?|mur\s*lo[c k]+|merloc|mureloc|murelac|murlok)\s*[,!.?;:-]*$',re.I)
+# Match only at the beginning. A greeting permits a small phonetic spelling
+# tolerance, not arbitrary conversation mentioning Murloc.
+WAKE_NAMES=('murloc','murlock','murlok','merloc','mureloc','murelac','meurloc','murlac','morlok','morloc','murlog','merlock','murlocq')
+GREETINGS={'hey','he','eh','et','salut','hello','hei','ey','e'}
+END_RAW=re.compile(r'\bfin[\s,.-]+(?:murloc[k]?|mur\s*lo[c k]+|merloc|mureloc|murelac|meurloc|murlok)\s*[,!.?;:-]*$',re.I)
+def distance(a,b):
+    row=list(range(len(b)+1))
+    for i,x in enumerate(a,1):
+        nextrow=[i]
+        for j,y in enumerate(b,1):
+            nextrow.append(min(nextrow[-1]+1,row[j]+1,row[j-1]+(x!=y)))
+        row=nextrow
+    return row[-1]
+def wake_match(s):
+    words=list(re.finditer(r"[^\W_]+",s,re.UNICODE))
+    if not words:return None
+    parts=[norm(w.group()) for w in words]
+    greeting=parts[0] in GREETINGS
+    i=int(greeting)
+    if i>=len(words):return None
+    for count in (1,2):
+        if i+count>len(words):continue
+        name=''.join(parts[i:i+count])
+        exact=name in WAKE_NAMES
+        near=greeting and 5<=len(name)<=9 and min(distance(name,x) for x in ('murloc','mureloc','merloc'))<=1
+        if exact or near:return words[i+count-1].end()
+    return None
+class WakePattern:
+    def search(self,s):return wake_match(s)
+WAKE=WakePattern()
 def strip_wake(s):
-    m=WAKE_RAW.search(s)
-    return s[m.end():].lstrip(' ,.!?:;-') if m else ''
+    end=wake_match(s)
+    return s[end:].lstrip(' ,.!?:;-') if end is not None else ''
+def wake_candidate(s):
+    if wake_match(s) is not None:return True
+    parts=norm(s).split()
+    if not parts:return False
+    # A recognisable greeting plus a plausible name can get Turbo verification.
+    if parts[0] in GREETINGS and len(parts)>1:
+        return any(4<=len(n)<=10 and min(distance(n,x) for x in ('murloc','mureloc','merloc'))<=2 for n in (parts[1],''.join(parts[1:3])))
+    return False
 def has_end(s):
     return bool(END_RAW.search(s))
 def strip_end(s):

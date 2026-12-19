@@ -26,3 +26,6 @@ Envoi automatique en mode YOLO demandé : toute personne à portée du micro peu
 
 ## Validation
 19 décembre 2026 : imports, compilation, tests unitaires routeur/marqueur/appairage, syntaxe install.ps1, Piper WAV français, reconnaissance Base et Turbo, capture Realtek 9600 octets sans overflow, ouverture silencieuse sortie Realtek : OK. Casque Jabra et téléphone testés par simulation de noms seulement (non exposés en WASAPI au moment du test). Tests physiques, session verrouillée, CLI distante et reprise native non validés. Installation vierge non rejouée. Tests : .venv\Scripts\python.exe -m unittest -v test_voice ; .venv\Scripts\python.exe smoke_local.py (ne consomme aucun quota). voice.log local contient diagnostics de démarrage, non versionné. Modèles, binaires, venv, workspace, last.json et configurations privées exclus de Git.
+
+### Correctif déclenchement
+Le filtre Base accepte les variantes phonétiques en début de phrase ; Turbo confirme toujours le réveil et transcrit la demande, y compris sans marqueur de fin. Silence de segmentation : 800 ms. Le journal indique les étapes de détection sans enregistrer le contenu des paroles. Six tests unitaires, dont la phrase sans Fin Murloc, validés.

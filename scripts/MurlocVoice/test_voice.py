@@ -1,7 +1,7 @@
 import unittest, sys, json
 from engines import SpokenChunks, claude_stream, build
 from audio_route import choose_output
-from router import route, strip_wake, strip_end, WAKE, norm, has_end
+from router import route, strip_wake, strip_end, WAKE, norm, has_end, wake_candidate, wake_match
 
 class VoiceTests(unittest.TestCase):
     def test_end(self):
@@ -15,6 +15,12 @@ class VoiceTests(unittest.TestCase):
         self.assertFalse(WAKE.search(norm("Je parle de Murloc")))
         self.assertEqual(strip_end("Je parle de Murloc."), "Je parle de Murloc.")
         self.assertEqual(strip_wake("Hey Murloc, explique ceci, fin Murloc."), "explique ceci, fin Murloc.")
+    def test_wake_natural(self):
+        for phrase in ("Hey Murloc fais-moi une blague", "Et Mureloc, fais-moi une blague", "Hé Murlok fais-moi une blague", "Hey Murluc fais-moi une blague", "Hey Mur loc fais-moi une blague"):
+            self.assertEqual(norm(strip_wake(phrase)), "fais moi une blague")
+        for phrase in ("fais-moi une blague", "Fin Murloc", "J'ai entendu Murloc", "Hey raconte une blague"):
+            self.assertIsNone(wake_match(phrase))
+        self.assertTrue(wake_candidate("Hey Murlak fais-moi une blague"))
     def test_audio(self):
         outputs = {8:"Speakers/Headphones (Realtek(R) Audio)", 12:"Headset (Jabra Evolve 75 SE)", 13:"Headphones (Jabra Evolve 75 SE)", 14:"Headset (iPhone de test)"}
         self.assertEqual(choose_output("Microphone Array (Realtek(R) Audio)", outputs), 8)

@@ -62,8 +62,10 @@ class App:
             return
         self.selected=None;self.awake=0
         if not unlocked():
+            logging.info('Envoi bloqué : Windows verrouillé')
             self.say('Windows verrouillé. Déverrouille le PC pour lancer une IA en mode YOLO.');return
         self.busy=True;self.state.set('Demande en cours');source=self.source;volume=self.volume
+        logging.info('Demande envoyée au routeur')
         def work():
             try:
                 chosen=pick(c)
@@ -127,7 +129,7 @@ class App:
             elif k=='speech_chunk':
                 self.speaking=True;self.tts.put(v)
             elif k=='error':self.write(v);self.state.set('Diagnostic : '+v[:90]);logging.warning('Erreur locale audio ou périphérique')
-            elif k=='fail':self.busy=False;self.state.set('Erreur distante');self.write(v);self.say('La demande a échoué. Vérifie le quota ou choisis une autre IA. Aucun renvoi automatique.')
+            elif k=='fail':logging.warning('Échec CLI');self.busy=False;self.state.set('Erreur distante');self.write(v);self.say('La demande a échoué. Vérifie le quota ou choisis une autre IA. Aucun renvoi automatique.')
             elif k=='answer':
                 c,text,sid,streamed,source,volume=v;self.busy=False;self.state.set('En attente de Hey Murloc')
                 if sid:

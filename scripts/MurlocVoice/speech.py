@@ -110,7 +110,7 @@ def speak(text,source=None,volume=75):
 
 def listen(app):
     """WASAPI capture: one stream per real active endpoint; single owner per dialogue."""
-    from router import WAKE,norm,strip_wake,strip_end
+    from router import WAKE,norm,strip_wake,strip_end,wake_candidate,wake_match
     import re, collections
     base=Whisper(BASE,4);large=Whisper(LARGE,6)
     events=queue.Queue(maxsize=600); streams={}; states={}; owner=None; owner_until=0
@@ -175,7 +175,7 @@ def listen(app):
                     if not x['chunks']:x['chunks']=x['pre'][:];x['pre']=[];x['peak']=0
                     x['chunks'].append(data);x['peak']=max(x['peak'],rms/max(1,x['floor']))
                     x['silence']=0 if loud else x['silence']+1
-                    if x['silence']>=6 or len(x['chunks'])>=450:
+                    if x['silence']>=8 or len(x['chunks'])>=450:
                         raw=b''.join(x['chunks']);x['chunks']=[];x['silence']=0
                         if len(raw)>=14000:candidates.append((now,i,x['peak'],raw))
             if not candidates or (owner is None and now-candidates[0][0]<.15):continue
@@ -187,21 +187,23 @@ def listen(app):
                     engine=large
                     if not active:
                         s=base.transcribe(raw)
-                        if not WAKE.search(norm(s)):continue
-                        first=strip_wake(s)
-                        if first or len(raw)>80000:
-                            s=engine.transcribe(raw)
-                            # Never send Base's transcription as a fallback.
-                            if WAKE.search(norm(s)):s=strip_wake(s)
-                            else:
-                                app.events.put(('error','Turbo ne confirme pas le mot de réveil ; répète la demande.'))
-                                continue
-                        else:s=''
+                        if not wake_candidate(s):
+                            logging.info('Wake: candidat rejeté par Base')
+                            continue
+                        logging.info('Wake: candidat détecté, vérification Turbo')
+                        s=engine.transcribe(raw)
+                        if wake_match(s) is None:
+                            logging.info('Wake: non confirmé par Turbo')
+                            continue
+                        s=strip_wake(s)
+                        logging.info('Wake: confirmé Turbo, demande=%s',bool(s))
                         owner=i;owner_until=time.monotonic()+90
                         app.events.put(('wake',sd.query_devices(i)['name']))
                     else:s=engine.transcribe(raw)
                     owner_until=time.monotonic()+90
-                    if s:app.events.put(('heard',s))
+                    if s:
+                        logging.info('Demande reconnue, remise à l application')
+                        app.events.put(('heard',s))
                     for j,x in states.items():
                         if j!=owner:x['chunks']=[];x['pre']=[];x['silence']=0
                     break
