@@ -160,8 +160,8 @@ def listen(app):
     events=queue.Queue(maxsize=1200)
     segments=queue.Queue(maxsize=16)
     streams={};states={};rings={};names={}
-    # 600 s per microphone, rolling RAM only. Audio during TTS/remote requests
-    # stays in the rolling buffer but is never scheduled for recognition.
+    # 600 s per microphone, rolling RAM only. Both keyword detectors
+    # receive every available microphone even during remote requests and TTS.
     def endpoints():
         apis=sd.query_hostapis()
         return {i:d for i,d in enumerate(sd.query_devices()) if d['max_input_channels']>0 and 'WASAPI' in apis[d['hostapi']]['name'] and 'stereo mix' not in d['name'].lower()}
@@ -196,10 +196,14 @@ def listen(app):
             try:streams[i]=open_stream(i,d);states[i]=newstate()
             except Exception as e:app.events.put(('error','Micro '+d['name']+' : '+str(e)))
         app.events.put(('ready','Micros actifs : '+', '.join(names.values()) if streams else 'Aucun micro WASAPI disponible'))
-    def rearm():
+    def rearm(keep_detectors=False):
         nonlocal owner,deadline,generation,pending
         owner=None;deadline=0;generation+=1;pending=None
-        for i in list(states):states[i]=newstate()
+        for i,x in list(states.items()):
+            if keep_detectors:
+                x.update(chunks=[],silence=0,first=False,cut=0)
+                x['history'].clear();x['voice_blocks'].clear()
+            else:states[i]=newstate()
         while not segments.empty():
             try:segments.get_nowait()
             except queue.Empty:break
@@ -288,8 +292,8 @@ def listen(app):
             if not app.on:
                 if not blocked:rearm();blocked=True
                 time.sleep(.05);continue
-            if occupied and not blocked:rearm();blocked=True
-            elif not occupied and blocked:blocked=False;rearm()
+            if occupied and not blocked:rearm(keep_detectors=True);blocked=True
+            elif not occupied and blocked:blocked=False;rearm(keep_detectors=True)
             if owner is not None and pending is None and not getattr(large,'processing',False) and segments.empty() and (now>deadline or (not app.awake and now>deadline-14)):
                 rearm();app.events.put(('audio_phase','idle'))
             if now-last_scan>45 and not occupied and owner is None and all(x['quiet']>=10 for x in states.values()) and not getattr(large,'processing',False):
@@ -308,14 +312,14 @@ def listen(app):
             loud=voice and (owner is None or rms>=max(70,min(noise*1.35,noise+450)))
             x['quiet']=0 if loud else x['quiet']+1
             x['voice_blocks'].append(loud)
-            if True:
+            if name in names.values():
                 if not loud:x['floor']=.98*x['floor']+.02*rms
                 x['history'].append((t,data))
                 if x['origin'] is None:x['origin']=t-len(data)/32000
                 result=spotter.feed(x['stream'],data)
                 if result and result[0].startswith('stop_'):
                     app.stop_everything();seen_stop=app.stop_serial;rearm();continue
-                if not result and vosk_model is not None:
+                if vosk_model is not None:
                     try:
                         if x['vosk'] is None:x['vosk']=vosk_stream()
                         rec=x['vosk']
@@ -324,7 +328,7 @@ def listen(app):
                         if stop_match(txt):
                             app.stop_everything();seen_stop=app.stop_serial;rearm();continue
                         matched,_=find_computer_wake(txt)
-                        if matched and not occupied and owner is None:
+                        if matched and not result and not occupied and owner is None:
                             x['vosk_count']=x['vosk_count']+1 if txt==x['vosk_prev'] else 1
                             if final or x['vosk_count']>=2:
                                 # Route through the conservative fallback path:
@@ -339,6 +343,8 @@ def listen(app):
                         logging.exception('Vosk désactivé après erreur');vosk_model=None
                 if occupied:
                     if result:x['stream']=spotter.stream();x['origin']=None
+                    if x['quiet']>=30:
+                        x['stream']=spotter.stream();x['origin']=None;x['quiet']=0
                     continue
                 if not result and owner is None:
                     # An independent, cheap local transcription is used only
@@ -352,6 +358,10 @@ def listen(app):
                         x['stream']=spotter.stream();x['origin']=None;x['quiet']=0
                     try:hit=fallback_hits.get_nowait()
                     except queue.Empty:hit=None
+                    if hit and hit[0]==generation and hit[1]!=name and t-hit[3]<5:
+                        try:fallback_hits.put_nowait(hit)
+                        except queue.Full:pass
+                        hit=None
                     if hit and hit[0]==generation and hit[1]==name and t-hit[3]<5:
                         previous=[(ts,pcm) for ts,pcm in x['history'] if ts>=hit[2]]
                         if previous:

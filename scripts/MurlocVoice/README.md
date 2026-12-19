@@ -67,3 +67,6 @@ Dire « Bonjour ordinateur » pendant la réponse arrête la lecture et vide les
 
 ### Commandes de réveil et arrêt
 Large V3 complet utilise maintenant huit threads. « Bonjour ordinateur » déclenche uniquement en veille ; il est ignoré pendant une réponse. « Stop ordinateur » arrête la lecture, invalide les segments audio et les événements de la demande, et demande la terminaison du processus CLI et de ses descendants Windows. Sherpa et Vosk restent actifs durant le calcul distant et la lecture. Les opérations déjà réalisées ne sont pas annulées rétroactivement. Le contrôle de fin de parole adaptatif reste actif.
+
+### Surveillance multi-micro
+Chaque entrée WASAPI disponible (hors mixage stéréo) dispose de ses propres flux Sherpa et Vosk. Ils reçoivent les blocs pendant le calcul distant, la transcription et la lecture. Les transitions de la demande ne réinitialisent plus ces décodeurs. « Bonjour ordinateur » reste sans effet lorsqu’une demande est occupée ; « Stop ordinateur » peut agir depuis tout micro actif. Le secours Base reste réservé à la veille. Le rescan des périphériques peut brièvement interrompre les flux ; un micro débranché ne peut pas être écouté.
