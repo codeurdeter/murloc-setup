@@ -48,7 +48,7 @@ class Whisper:
         with wave.open(buf,'wb') as w:w.setparams((1,2,16000,0,'NONE','not compressed'));w.writeframes(raw)
         # Whisper's default encoder context covers 30 seconds; shrink to the
         # actual clip plus a 2-second safety margin, capped at model capacity.
-        ctx=min(1500,max(256,((len(raw)//640+100+31)//32)*32))
+        ctx=min(1500,max(128,((len(raw)//640+64+31)//32)*32))
         session=requests.Session();session.trust_env=False
         try:r=session.post(f'http://127.0.0.1:{self.port}/inference',files={'file':('audio.wav',buf.getvalue(),'audio/wav')},data={'language':'fr','response_format':'json','temperature':'0.0','audio_ctx':str(ctx),'best_of':'1'},timeout=180)
         finally:session.close()
@@ -128,7 +128,7 @@ def listen(app):
     from kws import WakeSpotter
     spotter=WakeSpotter()
     owner=None;deadline=0;generation=0;blocked=False
-    large=Whisper(FULL if FULL.exists() else LARGE,6)
+    large=Whisper(LARGE,6)
     events=queue.Queue(maxsize=1200)
     segments=queue.Queue(maxsize=16)
     streams={};states={};rings={};names={}
@@ -176,7 +176,6 @@ def listen(app):
             try:segments.get_nowait()
             except queue.Empty:break
     def recognize():
-        full_failed=False
         while not app.closed:
             try:gen,name,raw,first,cut=segments.get(timeout=.2)
             except queue.Empty:continue
@@ -184,32 +183,27 @@ def listen(app):
             try:
                 large.processing=True
                 try:
-                    if FULL.exists() and large.model!=FULL and not full_failed:
-                        with large.lock:
-                            large.close()
-                            if large.proc:large.proc.wait(timeout=10)
-                            large.proc=None;large.model=FULL
-                            try:large.start();logging.info('Whisper Large V3 complet actif')
-                            except Exception:
-                                full_failed=True;large.close();large.proc=None;large.model=LARGE
-                                logging.warning('Large V3 indisponible : retour Turbo')
-                    text=large.transcribe(raw)
                     if first:
+                        # KWS already established activation. Keep a little
+                        # overlap at the boundary, but do not decode twice.
+                        post=raw[max(0,cut-8000):]
+                        if len(post)<16000 or audioop.rms(post,2)<70:text=''
+                        else:text=large.transcribe(post)
+                    else:text=large.transcribe(raw)
+                    while True:
                         matched,rest=split_computer_wake(text)
-                        if matched:text=rest
-                        else:
-                            post=raw[cut:]
-                            text=large.transcribe(post) if len(post)>=24000 and audioop.rms(post,2)>100 else ''
-                            matched,rest=split_computer_wake(text)
-                            if matched:text=rest
-                        if norm(text) in ('bonjour','ordinateur','bonjour ordinateur'):text=''
+                        if not matched:break
+                        text=rest
+                    if norm(text) in ('bonjour','ordinateur','bonjour ordinateur','bonjour l ordinateur','ordinnateur','nateur','teur'):text=''
                 finally:large.processing=False
                 if gen!=generation or not app.on or app.busy or app.speaking:continue
                 if text.strip():
                     logging.info('Demande reconnue après KWS')
                     app.events.put(('heard',text))
                     time.sleep(.2)
-                else:logging.info('Réveil seul : écoute silencieuse')
+                else:
+                    logging.info('Réveil seul : écoute silencieuse')
+                    # No CLI call. The same microphone may provide the request.
             except Exception as e:app.events.put(('error',str(e)))
     def submit(name,raw,first,cut):
         if segments.full():
@@ -243,33 +237,34 @@ def listen(app):
             x=states[i]
             if rate!=16000:data,x['resample']=audioop.ratecv(data,2,1,rate,16000,x['resample'])
             rms=audioop.rms(data,2);loud=rms>max(100,x['floor']*2.0)
-            if owner is None:
+            if owner is None or name==owner:
                 if not loud:x['floor']=.98*x['floor']+.02*rms
                 x['history'].append((t,data))
                 if x['origin'] is None:x['origin']=t-len(data)/32000
                 result=spotter.feed(x['stream'],data)
-                if not result:continue
-                keyword,times=result
-                start=x['origin']+(times[0] if times else 0)-.30
-                end=x['origin']+(times[-1] if times else 0)+.16
-                previous=[(ts,pcm) for ts,pcm in x['history'] if ts>=max(start,t-3.0)]
-                if not previous:previous=[(t,data)]
-                clip_start=previous[0][0]-len(previous[0][1])/32000
-                x['chunks']=[pcm for ts,pcm in previous];x['cut']=max(0,int((end-clip_start)*16000)*2)
-                x['silence']=0;x['first']=True;owner=name;deadline=now+60
-                logging.info('KWS détecté : Bonjour ordinateur (%s)',name)
-                app.events.put(('wake',name))
-                continue
+                if not result and owner is None:continue
+                if result:
+                    keyword,times=result
+                    start=x['origin']+(times[0] if times else 0)-.30
+                    end=x['origin']+(times[-1] if times else 0)+.16
+                    previous=[(ts,pcm) for ts,pcm in x['history'] if ts>=max(start,t-3.0)]
+                    if not previous:previous=[(t,data)]
+                    clip_start=previous[0][0]-len(previous[0][1])/32000
+                    x['chunks']=[pcm for ts,pcm in previous];x['cut']=max(0,int((end-clip_start)*16000)*2)
+                    generation+=1
+                    x['silence']=0;x['first']=True;owner=name;deadline=now+60
+                    logging.info('KWS détecté : Bonjour ordinateur (%s)',name)
+                    app.events.put(('wake',name))
+                    x['stream']=spotter.stream();x['origin']=None
+                    continue
             if name!=owner:continue
-            if not x['chunks'] and not loud:
-                x['floor']=.98*x['floor']+.02*rms
-                x['history'].append((t,data));continue
+            if not x['chunks'] and not loud:continue
             if not x['chunks']:
-                x['chunks']=[pcm for ts,pcm in list(x['history'])[-5:]]
+                x['chunks']=[pcm for ts,pcm in list(x['history'])[-5:-1]]
                 x['history'].clear()
             x['chunks'].append(data)
             x['silence']=0 if loud else x['silence']+1
-            if x['silence']>=8 or len(x['chunks'])>=300:
+            if x['silence']>=6 or len(x['chunks'])>=300:
                 raw=b''.join(x['chunks']);first=x['first'];cut=x['cut']
                 x['chunks']=[];x['silence']=0;x['first']=False;x['cut']=0;x['history'].clear()
                 if len(raw)>=14000:submit(name,raw,first,cut)

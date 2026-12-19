@@ -41,3 +41,6 @@ Le pré-prompt commun aux trois CLI précise que la demande vocale est une trans
 
 ### Réveil dédié Bonjour ordinateur
 Sherpa-ONNX KWS français, une seule phrase configurée : « Bonjour ordinateur ». Traitement des blocs de 100 ms en continu sur un thread CPU ; Whisper n’intervient qu’après activation. Les timestamps du KWS et un historique court préservent la phrase suivante. Le réveil reste silencieux ; aucune phrase n’est envoyée avant activation. Le tampon audio RAM de 10 minutes est maintenu. Tests voix synthétique et tests unitaires ; validation de la voix réelle nécessaire.
+
+### Réduction de latence et sensibilité
+Retour à Large V3 Turbo pour les demandes (le modèle complet reste installé), contexte audio plus court, silence de fin 600 ms, une seule transcription de la demande après le mot de réveil. Sherpa-ONNX : variantes proches de « Bonjour ordinateur », seuil 0,14 et score 2,0 ; le mot seul n’est pas un déclencheur. Répéter le réveil avant envoi invalide les segments précédents. Les mesures de contexte sur V3 donnaient 4,89 s au lieu de 11,48 s pour un extrait de 1,5 s, mais les conditions n’étaient pas parfaitement contrôlées. Validation réelle de la sensibilité encore nécessaire.

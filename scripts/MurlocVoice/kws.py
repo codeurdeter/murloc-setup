@@ -4,12 +4,12 @@ import sherpa_onnx, sentencepiece
 ROOT=Path(__file__).resolve().parent
 DIR=ROOT/'models'/'kws-fr'
 STEM='epoch-20-avg-2-chunk-16-left-64'
-PHRASES=('bonjour ordinateur',)
+PHRASES=('bonjour ordinateur','bonjour l ordinateur','bonjour ordinnateur')
 class WakeSpotter:
     def __init__(self,phrases=PHRASES):
         sp=sentencepiece.SentencePieceProcessor(model_file=str(DIR/'bpe.model'))
         path=DIR/'murloc-keywords.txt'
-        lines=[' '.join(sp.encode(p,out_type=str))+' :1.5 #0.22 @'+p.replace(' ','_') for p in phrases]
+        lines=[' '.join(sp.encode(p,out_type=str))+' :2.0 #0.14 @'+p.replace(' ','_') for p in phrases]
         path.write_text('\n'.join(lines)+'\n',encoding='utf-8')
         self.model=sherpa_onnx.KeywordSpotter(tokens=str(DIR/'tokens.txt'),encoder=str(DIR/f'encoder-{STEM}.int8.onnx'),decoder=str(DIR/f'decoder-{STEM}.onnx'),joiner=str(DIR/f'joiner-{STEM}.int8.onnx'),keywords_file=str(path),num_threads=1)
     def stream(self):return self.model.create_stream()
