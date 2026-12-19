@@ -5,5 +5,3 @@ jobs/
 *.log
 *.bak
 failure.txt
-ai-data/
-*.sqlite3*
