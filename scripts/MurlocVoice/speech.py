@@ -156,6 +156,30 @@ def join_overlapping_text(prefix,tail):
     head=prefix[:a[start].start()].rstrip()
     return ' '.join(x for x in (head,tail[b[offset].start():].strip()) if x)
 
+def progressive_ready(total,spoken,previous,rate,quiet):
+    """Byte counts at 16 kHz PCM16; rate is measured compute/audio ratio."""
+    if previous==0:
+        return total>=64000 and spoken>=1.2
+    # When the worker finishes, process newly accumulated speech rather
+    # than flooding the queue. Slow encoders get larger windows.
+    target=max(2.0,min(6.0,1.5*max(1.0,rate)))
+    if quiet>=2:target=max(1.2,target*.6)
+    return total-previous>=int(32000*target)
+
+def merge_progressive(previous_raw,previous_text,raw,decode,natural=False):
+    """Reuse a full known prefix or a verified overlap, never drop audio."""
+    if not previous_text or not raw.startswith(previous_raw):
+        return decode(raw)
+    if raw==previous_raw:return previous_text
+    if natural:
+        return ' '.join(x for x in (previous_text,decode(raw[len(previous_raw):])) if x)
+    tail=decode(raw[max(0,len(previous_raw)-64000):])
+    merged=join_overlapping_text(previous_text,tail)
+    if merged is None:
+        logging.info('Recouvrement incertain : transcription intégrale')
+        return decode(raw)
+    return merged
+
 def listening_mics(names,last_frames,now,enabled=True):
     """Report only microphones which have delivered recent capture blocks."""
     if not enabled:return ()
@@ -188,6 +212,7 @@ def listen(app):
 
     owner=None;deadline=0;generation=0;blocked=False;pending=None
     completed=queue.Queue();seen_stop=app.stop_serial
+    progressive_rate=2.0;partial_inflight=False
     large=Whisper(FULL,8)
     base=Whisper(BASE,2)
     fallback_jobs=queue.Queue(maxsize=1);fallback_hits=queue.Queue(maxsize=4)
@@ -222,7 +247,7 @@ def listen(app):
             try:stream.close()
             except Exception:pass
     def newstate():
-        return dict(stream=spotter.stream(),origin=None,history=deque(maxlen=90),chunks=[],silence=0,floor=100,resample=None,first=False,cut=0,vad=webrtcvad.Vad(3),quiet=0,last_probe=0,voice_blocks=deque(maxlen=32),levels=deque(maxlen=100),vosk=None,vosk_prev='',vosk_count=0,vosk_origin=None,echo=MicEcho(REFERENCE),progressive=False,tail_voice=False,prefix_blocks=0,prefix_bytes=0,overlap=False)
+        return dict(stream=spotter.stream(),origin=None,history=deque(maxlen=90),chunks=[],silence=0,floor=100,resample=None,first=False,cut=0,vad=webrtcvad.Vad(3),quiet=0,last_probe=0,voice_blocks=deque(maxlen=32),levels=deque(maxlen=100),vosk=None,vosk_prev='',vosk_count=0,vosk_origin=None,echo=MicEcho(REFERENCE),progressive=False,tail_voice=False,prefix_blocks=0,prefix_bytes=0,overlap=False,spoken=0.0)
     def refresh():
         close_all();streams.clear();states.clear();names.clear();last_frames.clear()
         while not events.empty():
@@ -235,11 +260,11 @@ def listen(app):
             except Exception as e:app.events.put(('error','Micro '+d['name']+' : '+str(e)))
         app.events.put(('ready','Micros actifs : '+', '.join(names.values()) if streams else 'Aucun micro WASAPI disponible'))
     def rearm(keep_detectors=False):
-        nonlocal owner,deadline,generation,pending
-        owner=None;deadline=0;generation+=1;pending=None
+        nonlocal owner,deadline,generation,pending,partial_inflight
+        owner=None;deadline=0;generation+=1;pending=None;partial_inflight=False
         for i,x in list(states.items()):
             if keep_detectors:
-                x.update(chunks=[],silence=0,first=False,cut=0,progressive=False,tail_voice=False,prefix_blocks=0,prefix_bytes=0,overlap=False)
+                x.update(chunks=[],silence=0,first=False,cut=0,progressive=False,tail_voice=False,prefix_blocks=0,prefix_bytes=0,overlap=False,spoken=0.0)
                 x['history'].clear();x['voice_blocks'].clear()
             else:states[i]=newstate()
         while not segments.empty():
@@ -260,6 +285,7 @@ def listen(app):
                     except queue.Full:pass
             except Exception:logging.exception('Détecteur de secours')
     def recognize():
+        nonlocal progressive_rate,partial_inflight
         prefix=None
         while not app.closed:
             try:gen,name,raw,first,cut,final,overlap=segments.get(timeout=.2)
@@ -270,33 +296,27 @@ def listen(app):
                 large.processing=True
                 try:
                     if not final:
+                        started=time.monotonic()
                         try:
-                            part=large.transcribe(raw)
+                            if prefix is not None and prefix[0]==gen:
+                                _,previous,part,previous_overlap=prefix
+                                part=merge_progressive(previous,part,raw,large.transcribe,natural=not previous_overlap)
+                            else:part=large.transcribe(raw)
                         except Exception:
                             logging.exception('Transcription partielle : repli en fin de phrase')
                             part=''
-                        prefix=(gen,raw,part,overlap)
-                        logging.info('Préfixe transcrit localement pendant la parole')
+                        if gen==generation and seen_stop==app.stop_serial:
+                            prefix=(gen,raw,part,overlap)
+                            elapsed=time.monotonic()-started
+                            progressive_rate=.65*progressive_rate+.35*max(.3,min(6.0,elapsed/max(1.0,len(raw)/32000)))
+                            logging.info('Préfixe local %.2fs traité en %.2fs ; ratio adaptatif %.2f',len(raw)/32000,elapsed,progressive_rate)
+                        if gen==generation:partial_inflight=False
                         continue
                     if prefix is not None and prefix[0]==gen:
-                        _,previous,part,overlap=prefix
+                        _,previous,part,previous_overlap=prefix
                         prefix=None
-                        if part and raw.startswith(previous):
-                            try:
-                                if overlap:
-                                    remainder=raw[max(0,len(previous)-64000):]
-                                    tail=large.transcribe(remainder)
-                                    text=join_overlapping_text(part,tail)
-                                    if text is None:
-                                        logging.info('Recouvrement incertain : transcription intégrale')
-                                        text=large.transcribe(raw)
-                                else:
-                                    remainder=raw[len(previous):]
-                                    tail=large.transcribe(remainder) if remainder else ''
-                                    text=' '.join(x for x in (part,tail) if x)
-                            except Exception:
-                                text=large.transcribe(raw)
-                        else:text=large.transcribe(raw)
+                        try:text=merge_progressive(previous,part,raw,large.transcribe,natural=not previous_overlap)
+                        except Exception:text=large.transcribe(raw)
                     else:
                         prefix=None
                         text=large.transcribe(raw)
@@ -308,7 +328,9 @@ def listen(app):
                         if not matched:break
                         text=rest
                     if norm(text) in ('bonjour','ordinateur','bonjour ordinateur','bonjour l ordinateur','ordinnateur','nateur','teur'):text=''
-                finally:large.processing=False
+                finally:
+                    large.processing=False
+                    if not final and gen==generation:partial_inflight=False
                 if gen!=generation or seen_stop!=app.stop_serial or not app.on or (app.busy or app.speaking):continue
                 if stop_match(text):
                     app.stop_everything();continue
@@ -457,7 +479,7 @@ def listen(app):
                     if hit and hit[0]==generation and hit[1]==name and t-hit[3]<5:
                         previous=[(ts,pcm) for ts,pcm in x['history'] if ts>=hit[2]]
                         if previous:
-                            generation+=1;pending=None;owner=name;deadline=now+15
+                            generation+=1;pending=None;partial_inflight=False;owner=name;deadline=now+15
                             x['chunks']=[pcm for ts,pcm in previous];x['first']='fallback';x['cut']=0;x['silence']=min(x['quiet'],7)
                             logging.info('Wake détecté par secours local (%s)',name)
                             app.events.put(('wake',name))
@@ -474,7 +496,7 @@ def listen(app):
                     if not previous:previous=[(t,data)]
                     clip_start=previous[0][0]-len(previous[0][1])/32000
                     x['chunks']=[pcm for ts,pcm in previous];x['cut']=max(0,int((end-clip_start)*16000)*2)
-                    generation+=1;pending=None
+                    generation+=1;pending=None;partial_inflight=False
                     x['silence']=0;x['first']=True;owner=name;deadline=now+15
                     logging.info('KWS détecté : Bonjour ordinateur (%s)',name)
                     app.events.put(('wake',name))
@@ -487,26 +509,30 @@ def listen(app):
                 x['chunks']=[pcm for ts,pcm in list(x['history'])[-5:-1]]
                 x['history'].clear()
             x['chunks'].append(data)
-            if loud:deadline=now+(60 if app.dictating or app.selected else 15)
+            if loud:
+                x['spoken']+=len(data)/32000
+                deadline=now+(60 if app.dictating or app.selected else 15)
             x['silence']=0 if loud else x['silence']+1
             if x['progressive'] and loud:x['tail_voice']=True
-            # Start after a short natural pause, or after 8 s of continuous
-            # speech. A forced boundary needs a two-second overlap and a
-            # reliable text match; otherwise decode the retained full clip.
-            natural=len(x['chunks'])>=60 and x['silence']==3
-            forced=len(x['chunks'])>=80 and x['silence']<3
-            if not x['progressive'] and (natural or forced) and not segments.full() and not getattr(large,'processing',False):
+            # Start as soon as a useful request prefix exists, then schedule
+            # one new snapshot only when the previous calculation is finished.
+            total=sum(map(len,x['chunks']))
+            natural=x['silence']>=3
+            if (not partial_inflight and not getattr(large,'processing',False)
+                    and segments.empty() and x['silence']<7
+                    and progressive_ready(total,x['spoken'],x['prefix_bytes'],progressive_rate,x['silence'])):
                 partial=b''.join(x['chunks']);x['overlap']=not natural
+                partial_inflight=True
                 segments.put_nowait((generation,name,partial,x['first'],x['cut'],False,x['overlap']))
                 x['prefix_blocks']=len(x['chunks']);x['prefix_bytes']=len(partial);x['progressive']=True;x['tail_voice']=False
-                logging.info('Transcription anticipée : %.2fs (%s)',len(partial)/32000,'en pleine parole' if x['overlap'] else 'pause naturelle')
+                logging.info('Transcription anticipée adaptative : %.2fs (%s)',len(partial)/32000,'en pleine parole' if x['overlap'] else 'pause naturelle')
             if x['silence']>=7 or len(x['chunks'])>=300:
                 raw=b''.join(x['chunks']);first=x['first'];cut=x['cut']
                 progressive=x['progressive']
-                if progressive and not x['tail_voice'] and not x['overlap']:raw=raw[:x['prefix_bytes']]
+                if progressive and not x['tail_voice']:raw=raw[:x['prefix_bytes']]
                 elif x['silence']>=7 and len(raw)>32000:raw=raw[:-min(16000,(x['silence']-2)*3200)]
                 x['chunks']=[];x['silence']=0;x['first']=False;x['cut']=0;x['history'].clear()
-                x['progressive']=False;x['tail_voice']=False;x['prefix_blocks']=0;x['prefix_bytes']=0;x['overlap']=False
+                x['progressive']=False;x['tail_voice']=False;x['prefix_blocks']=0;x['prefix_bytes']=0;x['overlap']=False;x['spoken']=0.0
                 if progressive or len(raw)>=14000:
                     logging.info('Fin de segment : %.2fs audio, %s',len(raw)/32000,'silence vocal' if x['quiet']>=6 else 'limite')
                     app.events.put(('audio_phase','transcribe'))

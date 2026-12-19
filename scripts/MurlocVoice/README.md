@@ -150,7 +150,7 @@ reprise distante Codex/AGY, dictée longue et interruption de tous les CLI reste
 à confirmer en utilisation réelle. Installation vierge non rejouée.
 Dernière lecture réelle : Claude 35 % / 12 %, Codex 80 % / 20 %, Gemini AGY court désactivé / semaine 0 %. Quotas variables ; ces valeurs ne sont pas des constantes.
 
-Tests : .venv\Scripts\python.exe -m unittest -v test_voice (17 tests). Le diagnostic smoke_local.py effectue des transcriptions synthétiques sans IA distante.
+Tests : .venv\Scripts\python.exe -m unittest -v test_voice (18 tests). Le diagnostic smoke_local.py effectue des transcriptions synthétiques sans IA distante.
 Journal voice.log : étapes, timings, erreurs et périphériques, pas de dictée brute.
 La fenêtre peut afficher les échanges ; last.json stocke le dernier ID natif et la
 date. Modèles, binaires, environnement Python, workspace, last.json, journaux et
@@ -161,14 +161,18 @@ La fenêtre liste chaque microphone transmettant réellement des blocs audio. Ac
 
 ## Optimisations de latence : transcription anticipée, processus persistants et AEC
 
-- Transcription Large V3 anticipée : un préfixe par demande, à une pause de 300 ms
-  après six secondes de capture, ou sans aucune pause après huit secondes.
-  Le calcul est local, pendant que la capture continue. Aucune soumission à
-  l'IA avant la fin de parole. À la coupure forcée, le second morceau reprend
-  deux secondes de son ; fusion sur un raccord lexical unique d'au moins deux
-  mots, sinon transcription du clip intégral conservé. Pas de découpage en
-  quatre processus concurrents. Une mauvaise fusion ou une nouvelle
-  transcription peuvent annuler le gain ; à mesurer sur des demandes réelles.
+- Transcription Large V3 adaptative : premier calcul dès deux secondes de son
+  capturé et 1,2 seconde de parole après le réveil, sans attendre une pause.
+  Le micro continue à enregistrer pendant le calcul. Un seul calcul partiel
+  en vol ; dès qu'il finit, la prochaine fenêtre s'adapte au ratio mesuré
+  de temps de calcul sur durée audio, avec 2 à 6 s de nouveau son (moins
+  lors d'une pause). Deux secondes de recouvrement lors des coupures sans
+  pause ; fusion uniquement sur un raccord lexical unique d'au moins deux
+  mots, sinon transcription du clip intégral conservé. Si la dernière
+  transcription couvre déjà la demande, réutilisation sans second calcul.
+  Aucun texte partiel envoyé à l'IA. CPU Large V3 à huit threads, pas de
+  multiplication d'instances. Le gain réel reste à mesurer en conditions
+  d'utilisation ; une mauvaise fusion peut nécessiter un recalcul.
 - Claude : processus natif persistant en stream-json pour la même session,
   modèle et effort ; fermeture après cinq minutes d'inactivité, changement de
   session/modèle ou erreur. Test distant réel sur deux demandes courtes :

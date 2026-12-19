@@ -82,6 +82,24 @@ class VoiceTests(unittest.TestCase):
             b,sid,_=claude_stream(args,b"two",5,None,live=live)
             self.assertEqual((b,sid),("two","same"))
         finally:live.close()
+    def test_adaptive_progressive(self):
+        from speech import progressive_ready,merge_progressive
+        self.assertFalse(progressive_ready(64000,0.2,0,2,0))
+        self.assertTrue(progressive_ready(64000,1.2,0,2,0))
+        self.assertFalse(progressive_ready(128000,4,64000,3,0))
+        self.assertTrue(progressive_ready(224000,6,64000,3,0))
+        raw=b'a'*96000
+        full=raw+b'b'*32000
+        calls=[]
+        def decode(data):
+            calls.append(data)
+            return "fonctionnement de Python et donne un exemple"
+        result=merge_progressive(raw,"Explique le fonctionnement de Python",full,decode)
+        self.assertEqual(result,"Explique le fonctionnement de Python et donne un exemple")
+        self.assertEqual(calls,[full[32000:]])
+        calls.clear()
+        self.assertEqual(merge_progressive(raw,"Texte",raw,decode),"Texte")
+        self.assertEqual(calls,[])
     def test_progressive_overlap(self):
         from speech import join_overlapping_text
         self.assertEqual(join_overlapping_text("Bonjour ordinateur explique le fonctionnement de Python.", "fonctionnement de Python et donne un exemple."), "Bonjour ordinateur explique le fonctionnement de Python et donne un exemple.")
