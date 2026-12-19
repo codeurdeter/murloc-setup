@@ -4,6 +4,32 @@ from audio_route import choose_output
 from router import route, strip_wake, strip_end, WAKE, norm, has_end, wake_candidate, wake_match
 
 class VoiceTests(unittest.TestCase):
+    def test_tts_language(self):
+        from speech_lang import detect_language
+        for text,lang in [('Voici la réponse à ta question sur le projet.', 'fr'),('I have checked the files and everything is working correctly.','en'),('Já verifiquei os ficheiros e está tudo a funcionar corretamente.','pt'),('Obrigado','pt'),('Thank you','en')]:
+            self.assertEqual(detect_language(text),lang)
+        self.assertEqual(detect_language('OK','pt'),'pt')
+    def test_speech_segments(self):
+        from speech_lang import speech_segments
+        from speech import Whisper,FULL,BASE
+        self.assertEqual(Whisper(FULL,8).language,'auto')
+        self.assertEqual(Whisper(BASE,2).language,'fr')
+        text="Voici la réponse à ta question. I have checked the files and everything is working. Já verifiquei os ficheiros e está tudo a funcionar corretamente."
+        self.assertEqual([lang for lang,_ in speech_segments(text)],['fr','en','pt'])
+    def test_mixed_technical_language(self):
+        from speech_lang import detect_language,speech_segments
+        examples=[
+            ("Le backend utilise un thread pool.",'fr'),
+            ("Je vais faire un commit et push sur GitHub.",'fr'),
+            ("Belote, on est nul.",'fr'),
+            ("O servidor funciona com um thread pool.",'pt'),
+            ("The server uses a French language model.",'en'),
+            ("You can check the server with PowerShell.",'en'),
+            ("Explica como funciona o Python no meu computador.",'pt'),
+        ]
+        for text,lang in examples:
+            self.assertEqual(detect_language(text),lang,text)
+        self.assertEqual(speech_segments("Le backend utilise un thread pool. Everything is ready."),[('fr',"Le backend utilise un thread pool."),('en',"Everything is ready.")])
     def test_end(self):
         self.assertEqual(strip_end("Explique Python, fin Murloc."), "Explique Python")
         self.assertEqual(strip_end("Fin Murloc"), "")

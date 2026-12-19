@@ -7,3 +7,4 @@ sentencepiece==0.2.3
 webrtcvad-wheels==2.0.14.post1
 vosk==0.3.45
 pywebrtc-audio==0.2.0
+langid==1.1.6

@@ -5,13 +5,14 @@ from router import route,context,DEFAULT
 from engines import ask,unlocked,TurnCancel,close_claude
 from quotas import refresh,pick,describe
 from speech import listen,speak,warm_voice
+from speech_lang import detect_language
 ROOT=Path(__file__).resolve().parent
 logging.basicConfig(filename=ROOT/'voice.log',level=logging.INFO,format='%(asctime)s %(levelname)s %(message)s',encoding='utf-8')
 NAMES={'claude':'Claude','codex':'ChatGPT Codex','agy':'Google Gemini'}
 class App:
     def __init__(self):
         self.root=tk.Tk();self.root.title('Murloc Voice');self.root.geometry('760x580');self.root.protocol('WM_DELETE_WINDOW',self.root.iconify)
-        self.on=True;self.speaking=False;self.busy=False;self.closed=False;self.awake=0;self.audio_phase='idle';self.interrupted=False;self.stop_audio=threading.Event();self.deferred=None;self.turn=None;self.stop_serial=0;self.turn_started=0;self.turn_provider=''
+        self.on=True;self.speaking=False;self.busy=False;self.closed=False;self.awake=0;self.audio_phase='idle';self.interrupted=False;self.stop_audio=threading.Event();self.deferred=None;self.turn=None;self.stop_serial=0;self.turn_started=0;self.turn_provider='';self.reply_language='fr'
         self.selected=None;self.last=None;self.source=None;self.volume=75;self.dictating=False;self.parts=[];self.events=queue.Queue();self.tts=queue.Queue()
         try:self.last=json.loads((ROOT/'last.json').read_text(encoding='utf-8'))
         except Exception:pass
@@ -73,7 +74,9 @@ class App:
         except Exception:logging.warning('Préchargement Piper indisponible')
         while not self.closed:
             s,source,volume=self.tts.get();self.speaking=True
-            try:speak(s,source,volume,self.stop_audio)
+            try:
+                self.reply_language=detect_language(s,self.reply_language)
+                speak(s,source,volume,self.stop_audio,language=self.reply_language)
             except Exception as e:self.events.put(('error','Synthèse : '+str(e)))
             finally:
                 self.speaking=not self.tts.empty()
@@ -100,6 +103,7 @@ class App:
             self.state.set('Écoute active : dicte ta demande')
             return
         self.selected=None;self.awake=0
+        self.reply_language=detect_language(text,'fr')
         if not unlocked():
             logging.info('Envoi bloqué : Windows verrouillé')
             self.say('Windows verrouillé. Déverrouille le PC pour lancer une IA en mode YOLO.');return

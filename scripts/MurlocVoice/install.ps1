@@ -45,6 +45,13 @@ if(-not (Test-Path 'models\vosk-model-small-fr-0.22\am\final.mdl')){
 $voice='https://huggingface.co/rhasspy/piper-voices/resolve/main/fr/fr_FR/tom/medium/'
 Fetch ($voice+'fr_FR-tom-medium.onnx') 'models\fr_FR-tom-medium.onnx' 63511038
 Fetch ($voice+'fr_FR-tom-medium.onnx.json') 'models\fr_FR-tom-medium.onnx.json' 4959
+$voiceEN='https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/ryan/medium/'
+Fetch ($voiceEN+'en_US-ryan-medium.onnx') 'models\en_US-ryan-medium.onnx' 63221984
+Fetch ($voiceEN+'en_US-ryan-medium.onnx.json') 'models\en_US-ryan-medium.onnx.json' 6382
+$voicePT='https://huggingface.co/rhasspy/piper-voices/resolve/main/pt/pt_PT/tug%C3%A3o/medium/'
+Fetch ($voicePT+'pt_PT-tug%C3%A3o-medium.onnx') 'models\pt_PT-tugao-medium.onnx' 63221984
+Fetch ($voicePT+'pt_PT-tug%C3%A3o-medium.onnx.json') 'models\pt_PT-tugao-medium.onnx.json' 6280
 & .\.venv\Scripts\python.exe -m unittest -v test_voice; Check-Native
+& .\install-gateway.ps1
 if($Startup){& .\install-startup.ps1}
 if($Launch){& .\start.cmd}

@@ -4,6 +4,7 @@ import requests, sounddevice as sd
 import json, numpy as np, logging
 import webrtcvad
 from audio_route import choose_output
+from speech_lang import detect_language,speech_segments
 from echo_cancel import REFERENCE,MicEcho,enabled as echo_enabled
 ROOT=Path(__file__).resolve().parent
 WAKE_DIAG=ROOT/'wake-debug.tmp'
@@ -26,7 +27,7 @@ VOICE=MODELS/'fr_FR-tom-medium.onnx'
 FLAGS=0x08000000
 class Whisper:
     def __init__(self,model,threads):
-        self.model=model;self.threads=threads;self.proc=None;self.port=None;self.lock=threading.RLock()
+        self.model=model;self.language='auto' if model==FULL else 'fr';self.threads=threads;self.proc=None;self.port=None;self.lock=threading.RLock()
     def close(self):
         if self.proc and self.proc.poll() is None:self.proc.terminate()
     def start(self):
@@ -36,7 +37,7 @@ class Whisper:
         exe=next(iter((ROOT/'whisper').rglob('whisper-server.exe')),None)
         if not exe:raise RuntimeError('whisper-server.exe absent')
         with socket.socket() as s:s.bind(('127.0.0.1',0));self.port=s.getsockname()[1]
-        self.proc=subprocess.Popen([str(exe),'-m',str(self.model),'-t',str(self.threads),'-l','fr','--host','127.0.0.1','--port',str(self.port),'-ng'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=FLAGS | subprocess.ABOVE_NORMAL_PRIORITY_CLASS)
+        self.proc=subprocess.Popen([str(exe),'-m',str(self.model),'-t',str(self.threads),'-l',self.language,'--host','127.0.0.1','--port',str(self.port),'-ng'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=FLAGS | subprocess.ABOVE_NORMAL_PRIORITY_CLASS)
         atexit.register(self.close)
         for _ in range(360):
             if self.proc.poll() is not None:raise RuntimeError('Démarrage Whisper échoué')
@@ -52,7 +53,7 @@ class Whisper:
         # actual clip plus a 2-second safety margin, capped at model capacity.
         ctx=min(1500,max(128,((len(raw)//640+64+31)//32)*32))
         session=requests.Session();session.trust_env=False
-        try:r=session.post(f'http://127.0.0.1:{self.port}/inference',files={'file':('audio.wav',buf.getvalue(),'audio/wav')},data={'language':'fr','response_format':'json','temperature':'0.0','audio_ctx':str(ctx),'best_of':'1'},timeout=180)
+        try:r=session.post(f'http://127.0.0.1:{self.port}/inference',files={'file':('audio.wav',buf.getvalue(),'audio/wav')},data={'language':self.language,'response_format':'json','temperature':'0.0','audio_ctx':str(ctx),'best_of':'1'},timeout=180)
         finally:session.close()
         r.raise_for_status();text=r.json()['text'].strip()
         logging.info('STT %s audio %.2fs traitement %.2fs',self.model.name,len(raw)/32000,time.monotonic()-t)
@@ -61,15 +62,24 @@ def output_devices():
     apis=sd.query_hostapis()
     return {i:d['name'] for i,d in enumerate(sd.query_devices()) if d['max_output_channels']>0 and 'WASAPI' in apis[d['hostapi']]['name']}
 
-def warm_voice():
+VOICE_MODELS={'fr':VOICE,'en':MODELS/'en_US-ryan-medium.onnx','pt':MODELS/'pt_PT-tugao-medium.onnx'}
+def warm_voice(language='fr'):
     from piper_tts import PiperVoice
-    if not hasattr(synthesize,"voice"):synthesize.voice=PiperVoice.load(str(VOICE))
+    language=language if language in VOICE_MODELS else 'fr'
+    path=VOICE_MODELS[language]
+    if not path.is_file() or not Path(str(path)+'.json').is_file():path=VOICE
+    # Keep one neural voice cached. Switching language replaces the cache,
+    # and shutting down the audio worker releases all its allocations.
+    if getattr(synthesize,'voice_path',None)!=path:
+        synthesize.voice=PiperVoice.load(str(path))
+        synthesize.voice_path=path
+        logging.info('Voix Piper : %s',path.name)
     return synthesize.voice
 
-def synthesize(text,path):
+def synthesize(text,path,language=None):
     try:
-        if not VOICE.exists():raise FileNotFoundError(VOICE)
-        with wave.open(str(path),'wb') as w:warm_voice().synthesize_wav(text,w)
+        lang=language or detect_language(text)
+        with wave.open(str(path),'wb') as w:warm_voice(lang).synthesize_wav(text,w)
     except Exception:
         import pythoncom,win32com.client
         pythoncom.CoInitialize()
@@ -82,7 +92,7 @@ def synthesize(text,path):
             finally:stream.Close()
         finally:pythoncom.CoUninitialize()
 
-def speak(text,source=None,volume=75,stop=None):
+def speak(text,source=None,volume=75,stop=None,language=None):
     if not text.strip() or volume==0:return
     outputs=output_devices()
     overrides={}
@@ -110,20 +120,23 @@ def speak(text,source=None,volume=75,stop=None):
     # Piper yields one sentence at a time; playback starts without waiting for
     # a full reply WAV. Fall back only if no speech has yet been played.
     played=False;t=time.monotonic()
+    language=language or detect_language(text)
     try:
-        voice=warm_voice()
         with sd.OutputStream(device=device,samplerate=target,channels=channels,dtype='float32') as out:
-            for chunk in voice.synthesize(text[:3500]):
+            for lang,part in speech_segments(text[:3500],language):
                 if stop is not None and stop.is_set():out.abort();REFERENCE.end();return
-                if not played:logging.info('TTS premier audio %.2fs',time.monotonic()-t)
-                played=True
-                play(chunk.audio_int16_bytes,chunk.sample_rate,chunk.sample_channels,out)
+                voice=warm_voice(lang)
+                for chunk in voice.synthesize(part):
+                    if stop is not None and stop.is_set():out.abort();REFERENCE.end();return
+                    if not played:logging.info('TTS premier audio %.2fs (%s)',time.monotonic()-t,lang)
+                    played=True
+                    play(chunk.audio_int16_bytes,chunk.sample_rate,chunk.sample_channels,out)
         return
     except Exception:
         if stop is not None and stop.is_set():return
         if played:raise
     with tempfile.TemporaryDirectory() as d:
-        path=Path(d)/'reply.wav';synthesize(text[:3500],path)
+        path=Path(d)/'reply.wav';synthesize(text[:3500],path,language)
         with wave.open(str(path),'rb') as w:
             rate=w.getframerate();src_channels=w.getnchannels();width=w.getsampwidth();raw=w.readframes(w.getnframes())
         if width!=2:raw=audioop.lin2lin(raw,width,2)
