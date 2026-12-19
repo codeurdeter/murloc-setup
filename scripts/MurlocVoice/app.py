@@ -1,5 +1,5 @@
 from pathlib import Path
-import json, queue, threading, time, sys, tkinter as tk, logging
+import json, queue, threading, time, sys, os, tkinter as tk, logging
 from tkinter import ttk
 from router import route,context,DEFAULT
 from engines import ask,unlocked,TurnCancel,close_claude
@@ -11,6 +11,8 @@ logging.basicConfig(filename=ROOT/'voice.log',level=logging.INFO,format='%(ascti
 NAMES={'claude':'Claude','codex':'ChatGPT Codex','agy':'Google Gemini'}
 class App:
     def __init__(self):
+        self.stt_engine='nemotron' if os.environ.get('MURLOC_STT_ENGINE')=='nemotron' else 'whisper'
+        self.stt_ready=False
         self.root=tk.Tk();self.root.title('Murloc Voice');self.root.geometry('760x580');self.root.protocol('WM_DELETE_WINDOW',self.root.iconify)
         self.on=True;self.speaking=False;self.busy=False;self.closed=False;self.awake=0;self.audio_phase='idle';self.interrupted=False;self.stop_audio=threading.Event();self.deferred=None;self.turn=None;self.stop_serial=0;self.turn_started=0;self.turn_provider='';self.reply_language='fr'
         self.selected=None;self.last=None;self.source=None;self.volume=75;self.dictating=False;self.parts=[];self.events=queue.Queue();self.tts=queue.Queue()
@@ -28,7 +30,7 @@ class App:
         ttk.Button(row,text='Stop',command=self.stop_everything).pack(side='left')
         ttk.Button(row,text='Nouveau chat',command=lambda:self.handle('nouvelle conversation')).pack(side='left')
         ttk.Button(row,text='Quitter',command=self.quit).pack(side='right')
-        ttk.Label(f,text='Réveil : Bonjour ordinateur · Whisper Large V3').pack(anchor='w')
+        ttk.Label(f,text='Réveil : Bonjour ordinateur · '+('Nemotron 3.5' if self.stt_engine=='nemotron' else 'Whisper Large V3')).pack(anchor='w')
         micbox=ttk.LabelFrame(f,text='Microphones en écoute',padding=(10,6));micbox.pack(fill='x',pady=(8,0))
         ttk.Label(micbox,textvariable=self.mic_state,wraplength=680,justify='left').pack(anchor='w')
         self.log=tk.Text(f,height=15,wrap='word',state='disabled');self.log.pack(fill='both',expand=True,pady=8)
@@ -143,7 +145,7 @@ class App:
             self.volume=max(0,min(100,self.volume+(-25 if lower else 25)))
             self.say('Volume vocal : '+str(self.volume)+' pour cent.');return
         if n in ('mode rapide','mode base','mode haute precision','haute precision','mode turbo','quel mode'):
-            self.say('Whisper Large V3 complet est actif.');return
+            self.say(('Nemotron 3.5' if self.stt_engine=='nemotron' else 'Whisper Large V3 complet')+' est actif.');return
         from router import quota_request
         requested,provider=quota_request(s)
         if requested:self.async_status(provider);return

@@ -1,5 +1,5 @@
 # Reproducible, resumable user-space setup. Run in PowerShell 7.
-param([switch]$Startup,[switch]$Launch)
+param([switch]$Startup,[switch]$Launch,[switch]$Nemotron)
 $ErrorActionPreference='Stop'
 Set-Location $PSScriptRoot
 function Check-Native { if($LASTEXITCODE -ne 0){throw "Command failed: $LASTEXITCODE"} }
@@ -51,6 +51,16 @@ Fetch ($voiceEN+'en_US-ryan-medium.onnx.json') 'models\en_US-ryan-medium.onnx.js
 $voicePT='https://huggingface.co/rhasspy/piper-voices/resolve/main/pt/pt_PT/tug%C3%A3o/medium/'
 Fetch ($voicePT+'pt_PT-tug%C3%A3o-medium.onnx') 'models\pt_PT-tugao-medium.onnx' 63221984
 Fetch ($voicePT+'pt_PT-tug%C3%A3o-medium.onnx.json') 'models\pt_PT-tugao-medium.onnx.json' 6280
+if($Nemotron){
+    $model='sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-560ms-int8-2026-06-11'
+    & .\.venv\Scripts\python.exe -c "from nemotron_stt import model_available; import sys; sys.exit(0 if model_available('models') else 1)"
+    if($LASTEXITCODE -ne 0){
+        $archive="downloads\$model.tar.bz2"
+        Fetch "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/$model.tar.bz2" $archive 475271763
+        tar.exe -xjf $archive -C models; Check-Native
+        & .\.venv\Scripts\python.exe -c "from nemotron_stt import model_available; import sys; sys.exit(0 if model_available('models') else 1)"; Check-Native
+    }
+}
 & .\.venv\Scripts\python.exe -m unittest -v test_voice; Check-Native
 & .\install-gateway.ps1
 if($Startup){& .\install-startup.ps1}

@@ -245,8 +245,13 @@ def listen(app):
     owner=None;deadline=0;generation=0;blocked=False;pending=None
     completed=queue.Queue();seen_stop=app.stop_serial
     progressive_rate=2.0;partial_inflight=False
-    large=Whisper(FULL,8)
+    streaming=getattr(app,'stt_engine','whisper')=='nemotron'
+    if streaming:
+        from nemotron_stt import Nemotron
+        large=Nemotron(MODELS,threads=4)
+    else:large=Whisper(FULL,8)
     base=Whisper(BASE,2)
+    logging.info('Moteur de transcription sélectionné : %s','Nemotron' if streaming else 'Whisper Large V3')
     fallback_jobs=queue.Queue(maxsize=1);fallback_hits=queue.Queue(maxsize=4)
     events=queue.Queue(maxsize=1200)
     segments=queue.Queue(maxsize=16)
@@ -327,17 +332,21 @@ def listen(app):
                 if final:app.events.put(('audio_phase','transcribe'))
                 large.processing=True
                 try:
-                    # Never run expensive language detection on Large V3.
-                    # Base is already warm for wake detection. Use its language
-                    # metadata only, not its less accurate transcript.
-                    language='fr'
-                    try:
-                        sample=raw[cut:] if cut>0 and len(raw)-cut>=32000 else raw
-                        _,detected=base.transcribe(sample[:160000],language='auto',return_language=True)
-                        language=transcription_language(detected)
-                    except Exception:logging.warning('Détection de langue Base indisponible ; français conservé')
-                    logging.info('Langue de transcription : %s',language)
-                    text=large.transcribe(raw,language=language)
+                    if streaming:
+                        text=large.decode(gen,raw,final)
+                        if not final:continue
+                    else:
+                        # Never run expensive language detection on Large V3.
+                        # Base is already warm for wake detection. Use its language
+                        # metadata only, not its less accurate transcript.
+                        language='fr'
+                        try:
+                            sample=raw[cut:] if cut>0 and len(raw)-cut>=32000 else raw
+                            _,detected=base.transcribe(sample[:160000],language='auto',return_language=True)
+                            language=transcription_language(detected)
+                        except Exception:logging.warning('Détection de langue Base indisponible ; français conservé')
+                        logging.info('Langue de transcription : %s',language)
+                        text=large.transcribe(raw,language=language)
                     if first=='fallback':
                         found,text=find_computer_wake(text)
                         if not found:logging.info('Réveil secours non confirmé par Large V3')
@@ -366,6 +375,11 @@ def listen(app):
                     completed.put((gen,False))
                     # No CLI call. The same microphone may provide the request.
             except Exception as e:
+                if streaming:
+                    large.reset()
+                    if not final:
+                        logging.exception('Nemotron : segment partiel échoué, repli sur la phrase finale')
+                        continue
                 completed.put((gen,False));app.events.put(('error',str(e)))
     def submit(name,raw,first,cut):
         nonlocal pending
@@ -382,8 +396,12 @@ def listen(app):
         threading.Thread(target=fallback,daemon=True).start()
         threading.Thread(target=load_vosk,daemon=True).start()
         def warm():
-            try:large.start()
-            except Exception:app.events.put(('error','Préchargement Whisper échoué'))
+            try:
+                large.start();app.stt_ready=True
+                app.events.put(('ready','Moteur prêt : '+('Nemotron 3.5' if streaming else 'Whisper Large V3')))
+            except Exception:
+                logging.exception('Préchargement du moteur de transcription échoué')
+                app.events.put(('error','Préchargement du moteur de transcription échoué'))
         threading.Thread(target=warm,daemon=True).start()
         while not app.closed:
             now=time.monotonic()
@@ -543,13 +561,23 @@ def listen(app):
                 deadline=now+(60 if app.dictating or app.selected else 15)
             x['silence']=0 if loud else x['silence']+1
             if x['progressive'] and loud:x['tail_voice']=True
+            # Stream only the stable prefix, leaving 0.6 s for VAD trimming.
+            # At most two snapshots wait; the final job always includes all PCM.
+            if streaming and x['silence']<7 and len(x['chunks'])<300 and segments.qsize()<2:
+                blocks=len(x['chunks'])-6
+                if blocks>=10 and blocks-x['prefix_blocks']>=10:
+                    stable=b''.join(x['chunks'][:blocks])
+                    try:
+                        segments.put_nowait((generation,name,stable,x['first'],x['cut'],False,False))
+                        x['prefix_blocks']=blocks
+                    except queue.Full:pass
             if x['silence']>=7 or len(x['chunks'])>=300:
                 raw=b''.join(x['chunks']);first=x['first'];cut=x['cut']
                 if x['silence']>=7 and len(raw)>32000:
                     raw=raw[:-min(16000,(x['silence']-2)*3200)]
                 x['chunks']=[];x['silence']=0;x['first']=False;x['cut']=0;x['history'].clear()
                 x['deferred_audio'].clear()
-                x['spoken']=0.0
+                x['spoken']=0.0;x['prefix_blocks']=0
                 if len(raw)>=14000:
                     logging.info('Fin de segment : %.2fs audio, %s',len(raw)/32000,'silence vocal' if x['quiet']>=6 else 'limite')
                     submit(name,raw,first,cut)

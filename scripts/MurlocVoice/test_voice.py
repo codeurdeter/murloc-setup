@@ -35,6 +35,36 @@ class VoiceTests(unittest.TestCase):
         self.assertEqual(Whisper(FULL,8).language,'fr')
         for value,expected in [('french','fr'),('english','en'),('Portuguese','pt'),('pt','pt'),('unknown','fr'),(None,'fr')]:
             self.assertEqual(transcription_language(value),expected)
+    def test_nemotron_incremental_stream(self):
+        from nemotron_stt import Nemotron
+        class Stream:
+            def __init__(self):self.samples=0;self.ended=False
+            def set_option(self,*args):pass
+            def accept_waveform(self,rate,pcm):self.samples+=len(pcm)
+            def input_finished(self):self.ended=True
+        class Recognizer:
+            def __init__(self):self.streams=[]
+            def create_stream(self):
+                stream=Stream();self.streams.append(stream);return stream
+            def is_ready(self,stream):return False
+            def get_result(self,stream):
+                assert stream.ended
+                return 'Bonjour'
+        engine=Nemotron('models');rec=Recognizer();engine.rec=rec
+        raw=bytes(64000)
+        self.assertIsNone(engine.decode(1,raw[:32000],False))
+        self.assertIsNone(engine.decode(1,raw[:48000],False))
+        self.assertEqual(engine.decode(1,raw,True),'Bonjour')
+        self.assertEqual(len(rec.streams),1)
+        self.assertEqual(rec.streams[0].samples,48000)
+        self.assertIsNone(engine.stream)
+        engine.decode(2,raw[:32000],False)
+        engine.decode(3,raw[:32000],False)
+        self.assertEqual(len(rec.streams),3)
+    def test_voice_process_tree(self):
+        from gateway_common import process_tree
+        rows={1:(0,'parent'),2:(1,'voice'),3:(2,'whisper'),4:(3,'child'),5:(1,'ai')}
+        self.assertEqual(set(process_tree(2,rows)),{2,3,4})
     def test_end(self):
         self.assertEqual(strip_end("Explique Python, fin Murloc."), "Explique Python")
         self.assertEqual(strip_end("Fin Murloc"), "")
