@@ -46,6 +46,12 @@ class VoiceTests(unittest.TestCase):
         parser.add("Voici une explication assez détaillée pour que tu comprennes le fonctionnement, puis nous pouvons examiner les différentes conséquences pratiques sans attendre la fin de cette phrase")
         self.assertTrue(chunks)
         self.assertTrue(chunks[0].endswith(","))
+    def test_listening_mics(self):
+        from speech import listening_mics
+        names={1:"Realtek",2:"Jabra",3:"USB"}
+        self.assertEqual(listening_mics(names,{1:9.9,2:9.1,3:7.0},10),("Realtek","Jabra"))
+        self.assertEqual(listening_mics(names,{1:9.9},10,False),())
+        self.assertEqual(listening_mics(names,{},10),())
     def test_voice_activity(self):
         import webrtcvad
         from speech import speech_block

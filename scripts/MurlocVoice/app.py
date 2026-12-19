@@ -16,6 +16,7 @@ class App:
         try:self.last=json.loads((ROOT/'last.json').read_text(encoding='utf-8'))
         except Exception:pass
         self.state=tk.StringVar(value='Initialisation du micro')
+        self.listening=();self.mic_state=tk.StringVar(value='Recherche des microphones…')
         f=ttk.Frame(self.root,padding=16);f.pack(fill='both',expand=True)
         ttk.Label(f,text='MURLOC VOICE',font=('Segoe UI',22,'bold')).pack(anchor='w')
         ttk.Label(f,textvariable=self.state,font=('Segoe UI',12)).pack(anchor='w',pady=8)
@@ -26,6 +27,8 @@ class App:
         ttk.Button(row,text='Nouveau chat',command=lambda:self.handle('nouvelle conversation')).pack(side='left')
         ttk.Button(row,text='Quitter',command=self.quit).pack(side='right')
         ttk.Label(f,text='Réveil : Bonjour ordinateur · Whisper Large V3').pack(anchor='w')
+        micbox=ttk.LabelFrame(f,text='Microphones en écoute',padding=(10,6));micbox.pack(fill='x',pady=(8,0))
+        ttk.Label(micbox,textvariable=self.mic_state,wraplength=680,justify='left').pack(anchor='w')
         self.log=tk.Text(f,height=15,wrap='word',state='disabled');self.log.pack(fill='both',expand=True,pady=8)
         self.entry=ttk.Entry(f);self.entry.pack(fill='x');self.entry.bind('<Return>',lambda e:self.typed())
         row=ttk.Frame(f);row.pack(fill='x')
@@ -40,8 +43,13 @@ class App:
     def typed(self):
         if self.busy:return
         s=self.entry.get();self.entry.delete(0,'end');self.source=None;self.awake=time.monotonic()+60;self.handle(s)
+    def update_mic_display(self):
+        if not self.on:text='Microphones coupés'
+        elif not self.listening:text='Aucun microphone ne transmet actuellement'
+        else:text=f'{len(self.listening)} actif(s) · écoute continue\n'+'\n'.join('● '+name for name in self.listening)
+        self.mic_state.set(text)
     def toggle(self):
-        self.on=not self.on;self.awake=0;self.audio_phase='idle';self.selected=None;self.dictating=False;self.parts=[];self.state.set('Micro actif' if self.on else 'Micro coupé')
+        self.on=not self.on;self.awake=0;self.audio_phase='idle';self.selected=None;self.dictating=False;self.parts=[];self.state.set('Micro actif' if self.on else 'Micro coupé');self.listening=();self.update_mic_display()
     def write(self,s):
         self.log.configure(state='normal');self.log.insert('end',s+'\n\n');self.log.see('end');self.log.configure(state='disabled')
     def say(self,s):
@@ -174,6 +182,8 @@ class App:
                         self.awake=time.monotonic()+60;self.audio_phase='capture';self.state.set('Écoute active : parle maintenant')
                         self.handle(text)
                 finally:ack.set()
+            elif k=='listening_mics':
+                self.listening=v if self.on else ();self.update_mic_display()
             elif k=='ready':
                 if self.on and not self.awake and not self.busy and not self.speaking:self.state.set('En attente de Bonjour ordinateur')
                 logging.info(v)

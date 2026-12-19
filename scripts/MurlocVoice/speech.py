@@ -131,6 +131,12 @@ def speech_block(vad,raw):
     frames=[raw[i:i+640] for i in range(0,len(raw)-639,640)]
     return bool(frames) and sum(vad.is_speech(frame,16000) for frame in frames)>=max(1,(len(frames)+2)//3)
 
+def listening_mics(names,last_frames,now,enabled=True):
+    """Report only microphones which have delivered recent capture blocks."""
+    if not enabled:return ()
+    return tuple(name for idx,name in names.items()
+                 if idx in last_frames and 0<=now-last_frames[idx]<=2.0)
+
 def listen(app):
     """Continuous RAM capture, independent of the slower recognition worker."""
     from router import split_computer_wake,find_computer_wake,norm,stop_match
@@ -161,7 +167,8 @@ def listen(app):
     fallback_jobs=queue.Queue(maxsize=1);fallback_hits=queue.Queue(maxsize=4)
     events=queue.Queue(maxsize=1200)
     segments=queue.Queue(maxsize=16)
-    streams={};states={};rings={};names={}
+    streams={};states={};rings={};names={};last_frames={}
+    published=None;last_publish=0
     # 600 s per microphone, rolling RAM only. Both keyword detectors
     # receive every available microphone even during remote requests and TTS.
     def endpoints():
@@ -169,18 +176,20 @@ def listen(app):
         return {i:d for i,d in enumerate(sd.query_devices()) if d['max_input_channels']>0 and 'WASAPI' in apis[d['hostapi']]['name'] and 'stereo mix' not in d['name'].lower()}
     def open_stream(i,d):
         rate=int(d['default_samplerate']);key=(d['name'],rate);ring=rings.setdefault(key,deque(maxlen=6000))
-        names[i]=d['name']
         def cb(data,frames,t,status):
             if not app.on:
                 ring.clear();return
-            stamp=time.monotonic();raw=bytes(data)
+            stamp=time.monotonic();last_frames[i]=stamp;raw=bytes(data)
             ring.append((stamp,raw))
             while ring and stamp-ring[0][0]>600:ring.popleft()
             if app.on:
                 try:events.put_nowait((i,raw,rate,stamp,d['name']))
                 except queue.Full:pass
         stream=sd.RawInputStream(device=i,samplerate=rate,channels=1,dtype='int16',blocksize=max(1,rate//10),callback=cb)
-        stream.start();return stream
+        try:stream.start()
+        except Exception:
+            stream.close();raise
+        names[i]=d['name'];return stream
     def close_all():
         for stream in streams.values():
             try:stream.close()
@@ -188,7 +197,7 @@ def listen(app):
     def newstate():
         return dict(stream=spotter.stream(),origin=None,history=deque(maxlen=90),chunks=[],silence=0,floor=100,resample=None,first=False,cut=0,vad=webrtcvad.Vad(3),quiet=0,last_probe=0,voice_blocks=deque(maxlen=32),levels=deque(maxlen=100),vosk=None,vosk_prev='',vosk_count=0,vosk_origin=None)
     def refresh():
-        close_all();streams.clear();states.clear();names.clear()
+        close_all();streams.clear();states.clear();names.clear();last_frames.clear()
         while not events.empty():
             try:events.get_nowait()
             except queue.Empty:break
@@ -281,6 +290,13 @@ def listen(app):
         threading.Thread(target=warm,daemon=True).start()
         while not app.closed:
             now=time.monotonic()
+            if now-last_publish>=.5:
+                current=listening_mics(names,last_frames,now,app.on)
+                if current!=published:
+                    logging.info('Micros en écoute effective : %s', ', '.join(current) or 'aucun')
+                    published=current
+                app.events.put(('listening_mics',current))
+                last_publish=now
             while True:
                 try:done_gen,was_sent=completed.get_nowait()
                 except queue.Empty:break
@@ -421,4 +437,5 @@ def listen(app):
                 deadline=now+(60 if app.dictating or app.selected else 15)
     except Exception as e:app.events.put(('error','Micro/KWS : '+str(e)));logging.exception('Échec capture KWS')
     finally:
+        app.events.put(('listening_mics',()))
         close_all();large.close();base.close()

@@ -151,8 +151,11 @@ reprise distante Codex/AGY, dictée longue et interruption de tous les CLI reste
 à confirmer en utilisation réelle. Installation vierge non rejouée.
 Dernière lecture réelle : Claude 35 % / 12 %, Codex 80 % / 20 %, Gemini AGY court désactivé / semaine 0 %. Quotas variables ; ces valeurs ne sont pas des constantes.
 
-Tests : .venv\Scripts\python.exe -m unittest -v test_voice (13 tests). Le diagnostic smoke_local.py effectue des transcriptions synthétiques sans IA distante.
+Tests : .venv\Scripts\python.exe -m unittest -v test_voice (14 tests). Le diagnostic smoke_local.py effectue des transcriptions synthétiques sans IA distante.
 Journal voice.log : étapes, timings, erreurs et périphériques, pas de dictée brute.
 La fenêtre peut afficher les échanges ; last.json stocke le dernier ID natif et la
 date. Modèles, binaires, environnement Python, workspace, last.json, journaux et
 audio-routes.json sont exclus du dépôt. Ne pas versionner de données privées.
+
+### Microphones en écoute
+La fenêtre liste chaque microphone transmettant réellement des blocs audio. Actualisation toutes les 500 ms ; une entrée silencieuse reste listée si ses blocs arrivent, tandis qu’une entrée sans bloc depuis plus de deux secondes disparaît. La liste reste visible durant la transcription, la réflexion et la lecture. Micro OFF affiche « Microphones coupés ». Les périphériques nouvellement branchés apparaissent après le rescan WASAPI existant (en veille, toutes les 45 s au plus lorsque les conditions le permettent).
