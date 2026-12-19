@@ -169,14 +169,14 @@ Set-Reg $adv TaskbarMn 0                      # no Chat
 Set-Reg $adv ShowCopilotButton 0              # no Copilot
 Set-Reg "$cv\Search" SearchboxTaskbarMode 0   # no search box
 
-# Show tray icons, except these. With the ^ menu off, hidden icons disappear completely.
-$hide = 'WhatsApp|PhoneExperienceHost|GoogleDriveFS|\\steam\.exe|\\Battle\.net\.exe|\\Discord\.exe|SecurityHealthSystray|explorer\.exe|MoNotificationUx'
-Set-Reg "$cv\Explorer" EnableAutoTray 0
+# Keep occasional controls behind the arrow. Leave Drive sync enabled.
+$hide = 'WhatsApp|PhoneExperienceHost|GoogleDriveFS|RiotClientServices|vgtray|\\steam\.exe|\\Battle\.net\.exe|\\Discord\.exe|SecurityHealthSystray|explorer\.exe|MoNotificationUx'
+Set-Reg "$cv\Explorer" EnableAutoTray 1
 Get-ChildItem "HKCU:\Control Panel\NotifyIconSettings" | ForEach-Object {
   $show = (Get-ItemProperty $_.PSPath).ExecutablePath -notmatch $hide
   Set-ItemProperty $_.PSPath IsPromoted ([int]$show) -Type DWord
 }
-Set-Reg "HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\TrayNotify" SystemTrayChevronVisibility 0
+Set-Reg "HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\TrayNotify" SystemTrayChevronVisibility 1
 Set-Reg "HKCU:\Control Panel\Bluetooth" "Notification Area Icon" 0
 
 Stop-Process -Name explorer -Force            # apply now
@@ -197,9 +197,10 @@ In **Task Manager → Startup apps**, turn off EA app, Battle.net, Riot Client, 
 |---|---|
 | [DellThermalTray](./scripts/DellThermalTray) | Tray icon to switch the Dell fan mode: **Q**uiet, **C**ool, **O**ptimized or **U**ltra Performance. It also switches the matching Windows power mode |
 | [CloseMeansQuit](./scripts/CloseMeansQuit) | Closing Steam or Battle.net really quits it. Steam and Battle.net wait while a game is running. |
-| [AppHotkeys](./scripts/AppHotkeys) | `Win + 1` File Explorer, `Win + 2` Chrome, `Win + 3` VS Code, `Win + 4` WhatsApp Web, whatever the taskbar order |
+| [AppHotkeys](./scripts/AppHotkeys) | `Win + 1` File Explorer, `Win + 2` Chrome, `Win + 3` VS Code, `Win + 4` WhatsApp Web, `Win + 5` Gmail, `Win + 6` Phone Link, `Win + 7/8/9` ChatGPT, Claude and Gemini |
+| [Project CLI](./scripts/CodeCLI) | In VS Code, click **AI** or press `Ctrl + Shift + 7/8/9` for Codex, Claude Code and Antigravity |
 
-🛡️ Install all three and start them at login. Run this from the repo folder. The fan switcher also needs `Dell.CommandConfigure` from step 1.
+🛡️ Start DellThermalTray, CloseMeansQuit and AppHotkeys at login. Run this from the repo folder. The fan switcher also needs `Dell.CommandConfigure` from step 1.
 
 ```powershell
 New-Item -ItemType Directory -Force "$HOME\Tools" | Out-Null
@@ -217,16 +218,28 @@ foreach ($t in @{ Name = "DellThermalTray"; Level = "Highest" }, @{ Name = "Clos
   Start-ScheduledTask $t.Name
 }
 
-# App shortcuts: build the small program, then make Explorer release Win+1 to Win+4
+# App shortcuts: build the small program, then make Explorer release Win+1 to Win+9
 $dir = "$HOME\Tools\AppHotkeys"
 powershell.exe -NoProfile -Command "Add-Type -Path '$dir\AppHotkeys.cs' -OutputAssembly '$dir\AppHotkeys.exe' -OutputType WindowsApplication"
-Set-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" DisabledHotkeys "1234"
+Set-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" DisabledHotkeys "123456789"
 Stop-Process -Name explorer -Force
 Start-Sleep 5
 $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
 Register-ScheduledTask AppHotkeys -Action (New-ScheduledTaskAction -Execute "$dir\AppHotkeys.exe") -Trigger $trigger -Principal $principal -Settings $settings -Force
 Start-ScheduledTask AppHotkeys
 ```
+
+### Desktop AI apps
+
+Install the three Windows apps on demand. Leave the launch-at-login options off to keep sign-in light.
+
+```powershell
+winget install -e --id 9PLM9XGG6VKS -s msstore
+winget install -e --id Anthropic.Claude -s winget
+winget install -e --id Google.GeminiDesktop -s winget
+```
+
+Install [Project CLI](./scripts/CodeCLI) separately for the matching VS Code shortcuts. The Google terminal uses Antigravity.
 
 ### WhatsApp in Chrome
 

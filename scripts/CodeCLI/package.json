@@ -1,0 +1,69 @@
+{
+  "name": "project-cli",
+  "displayName": "Project CLI",
+  "description": "Switch between Codex, Claude Code and Antigravity terminals in your current folder.",
+  "publisher": "codeurdeter",
+  "version": "1.0.1",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "./extension.js",
+  "extensionKind": [
+    "ui"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
+    },
+    "virtualWorkspaces": {
+      "supported": false
+    }
+  },
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "projectCli.pick",
+        "title": "Switch AI Terminal",
+        "category": "Project CLI"
+      },
+      {
+        "command": "projectCli.codex",
+        "title": "Codex",
+        "category": "Project CLI"
+      },
+      {
+        "command": "projectCli.claude",
+        "title": "Claude Code",
+        "category": "Project CLI"
+      },
+      {
+        "command": "projectCli.agy",
+        "title": "Antigravity",
+        "category": "Project CLI"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "projectCli.codex",
+        "key": "ctrl+shift+[Digit7]",
+        "when": "isWindows && isWorkspaceTrusted && !inQuickOpen && !remoteName"
+      },
+      {
+        "command": "projectCli.claude",
+        "key": "ctrl+shift+[Digit8]",
+        "when": "isWindows && isWorkspaceTrusted && !inQuickOpen && !remoteName"
+      },
+      {
+        "command": "projectCli.agy",
+        "key": "ctrl+shift+[Digit9]",
+        "when": "isWindows && isWorkspaceTrusted && !inQuickOpen && !remoteName"
+      }
+    ]
+  }
+}
