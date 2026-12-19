@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+models/
+whisper/
+downloads/
+workspace/
+last.json
+*.log
+audio-routes.json
+last.json.tmp

@@ -1,0 +1,38 @@
+# Reproducible, resumable user-space setup. Run in PowerShell 7.
+param([switch]$Startup,[switch]$Launch)
+$ErrorActionPreference='Stop'
+Set-Location $PSScriptRoot
+function Check-Native { if($LASTEXITCODE -ne 0){throw "Command failed: $LASTEXITCODE"} }
+if(-not (Get-Command uv -ErrorAction SilentlyContinue)){throw 'Install uv first: winget install astral-sh.uv'}
+if(-not (Test-Path .venv\Scripts\python.exe)){uv venv --python 3.12 .venv; Check-Native}
+uv pip install --python .venv\Scripts\python.exe -r requirements.txt; Check-Native
+New-Item -ItemType Directory -Force models,downloads,whisper | Out-Null
+function Fetch($Url,$File,$Size=0){
+    if((Test-Path $File) -and ($Size -eq 0 -or (Get-Item $File).Length -eq $Size)){return}
+    $part="$File.part"
+    for($i=0;$i -lt 6;$i++){
+        curl.exe --fail --location --connect-timeout 15 --speed-limit 1024 --speed-time 45 --max-time 1800 --retry 2 --retry-delay 2 --continue-at - --output $part $Url
+        if($LASTEXITCODE -eq 0){
+            if($Size -gt 0 -and (Get-Item $part).Length -ne $Size){throw "Unexpected size: $part"}
+            Move-Item -Force $part $File;return
+        }
+        if($LASTEXITCODE -eq 33){throw "Server rejected resume for $part; inspect the partial file before retrying."}
+    }
+    throw "Download incomplete; preserved $part. Rerun setup."
+}
+if(-not (Get-ChildItem whisper -Recurse -Filter whisper-server.exe)){
+    $release=Invoke-RestMethod 'https://api.github.com/repos/ggml-org/whisper.cpp/releases/tags/v1.9.6' -TimeoutSec 30
+    $asset=$release.assets | Where-Object name -eq 'whisper-bin-x64.zip' | Select-Object -First 1
+    if(-not $asset){throw 'Whisper x64 CPU release asset not found; install whisper-server.exe and its DLLs in whisper\.'}
+    Fetch $asset.browser_download_url 'downloads\whisper.zip' $asset.size
+    Expand-Archive downloads\whisper.zip whisper -Force
+}
+$hf='https://huggingface.co/ggerganov/whisper.cpp/resolve/main/'
+Fetch ($hf+'ggml-base-q5_1.bin') 'models\ggml-base-q5_1.bin' 59707625
+Fetch ($hf+'ggml-large-v3-turbo-q5_0.bin') 'models\ggml-large-v3-turbo-q5_0.bin' 574041195
+$voice='https://huggingface.co/rhasspy/piper-voices/resolve/main/fr/fr_FR/siwis/medium/'
+Fetch ($voice+'fr_FR-siwis-medium.onnx') 'models\fr_FR-siwis-medium.onnx' 63221984
+Fetch ($voice+'fr_FR-siwis-medium.onnx.json') 'models\fr_FR-siwis-medium.onnx.json' 6369
+& .\.venv\Scripts\python.exe -m unittest -v test_voice; Check-Native
+if($Startup){& .\install-startup.ps1}
+if($Launch){& .\start.cmd}

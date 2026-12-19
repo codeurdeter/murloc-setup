@@ -1,0 +1,28 @@
+# Murloc Voice — Windows
+
+Projet actif : %USERPROFILE%\projects\MurlocVoice. Python 3.12, uv, Whisper.cpp 1.9.6 CPU x64, Piper SIWIS français. Pas de LLM local, ni de clé API supplémentaire. Les CLI Claude Code, Codex et Antigravity utilisent leurs comptes habituels.
+
+## Installation
+PowerShell 7 : .\install.ps1 -Startup -Launch. Reprise des téléchargements .part, tailles vérifiées, dépendances épinglées. Relancer en cas de coupure. start.cmd lance une instance minimisée ; install-startup.ps1 installe le raccourci de connexion. Micro ON/OFF et Quitter dans la fenêtre. Le modèle Turbo (574041195 octets) a fini de télécharger le 19 décembre 2026.
+
+## Commandes
+- Hey Murloc + demande : envoi automatique après 600 ms de silence et transcription. Plus de confirmation générale.
+- Fin Murloc : marqueur retiré du texte ; nécessite encore la segmentation et la transcription, pas un mot de fin phonétique temps réel.
+- Hey Murloc, mode dictée : accumule des segments avec pauses ; fin Murloc envoie ; annule/en veille ou 60 s d'inactivité abandonnent le texte.
+- Hey Murloc seul : attend la demande sans parler par-dessus l'utilisateur. Reprise du dernier chat pendant 5 min, sinon Claude Sonnet neuf. Reprends la conversation force le dernier ID ; nouvelle conversation force un chat neuf.
+- Demande à Claude Opus en effort max de ..., demande à ChatGPT en effort max de ..., demande à Google modèle gemini-4-neon-high en effort high de ... : sélection explicite, nouveau chat. Sans prompt, attend la demande. Codex max -> xhigh. Modèles selon disponibilité.
+- Quelle IA utiliser, quotas, usage de Claude/ChatGPT/Gemini : statuts sans prompt. Claude quota inconnu ; Codex app-server account/rateLimits/read ; AGY usage. Choix automatique Claude -> Codex -> AGY, sauf reprise récente ; bascule si quota connu sous 10 % court ou 5 % semaine. Choix explicite prioritaire. Aucun renvoi automatique après erreur.
+- Parle plus fort / parle moins fort : gain logiciel +/-25 points, initialement 75 %, borné à 0–100 %. Mode rapide : Base ; mode Turbo : Turbo (défaut) ; haute précision : Large V3 classique seulement si installé.
+
+## Audio
+Entrées WASAPI mono 16 kHz, RMS adaptatif, meilleur rapport signal/bruit, un micro propriétaire. Rescan toutes les 45 s au repos. Capture écartée pendant traitement/synthèse. Base détecte le mot de réveil (variantes Murlock, Mur loc, Merloc, Mureloc, Murlok), Turbo transcrit. Segments de 45 s max. Pas d'enregistrement permanent. Piper génère un WAV temporaire, SAPI en secours.
+Réponse sur sortie WASAPI correspondant au micro : Realtek -> Realtek, Jabra -> Jabra, téléphone -> même appareil si Windows expose entrée ET sortie. Appariement par nom, sans changer la sortie système. Si ambigu/inconnu, affichage uniquement. Commandes tapées : sortie par défaut. Override audio-routes.json (ignoré) : {"Jabra Evolve":"Headset (Jabra Evolve 75 SE)"}. Inventaire : .venv\Scripts\python.exe -m sounddevice.
+
+## Performance
+Whisper localhost, 4 threads Base / 6 Turbo, AboveNormal. XMRig reste Idle et n'a pas été arrêté. Contexte audio adapté à la longueur + marge 2 s, best_of=1, Turbo préchargé après ouverture du micro. Mesures sur une phrase synthétique de ~3,7 s, minage actif : avant optimisation Base 10 s et Turbo 68,47 s chargement inclus ; après optimisation Base chargement 2,78 s puis transcription 0,88 s ; Turbo chargement 21,27 s puis transcription 9,03 s. Mesures ponctuelles, non garanties. Mode rapide préférable si latence prioritaire.
+
+## Sécurité
+Envoi automatique en mode YOLO demandé : toute personne à portée du micro peut déclencher une IA si Windows est déverrouillé. Pas d'authentification du locuteur. Le prompt demande à la CLI une confirmation spécifique pour opérations destructives, irréversibles ou transfert privé ; ce n'est pas un contrôle technique. Nouveau lancement YOLO refusé si verrouillé. Réponse à une tâche déjà lancée possible selon audio Windows. Capot fermé sur secteur : verrouillé et éveillé ; batterie : hibernation. Ne pas contourner ces protections.
+
+## Validation
+19 décembre 2026 : imports, compilation, tests unitaires routeur/marqueur/appairage, syntaxe install.ps1, Piper WAV français, reconnaissance Base et Turbo, capture Realtek 9600 octets sans overflow, ouverture silencieuse sortie Realtek : OK. Casque Jabra et téléphone testés par simulation de noms seulement (non exposés en WASAPI au moment du test). Tests physiques, session verrouillée, CLI distante et reprise native non validés. Installation vierge non rejouée. Tests : .venv\Scripts\python.exe -m unittest -v test_voice ; .venv\Scripts\python.exe smoke_local.py (ne consomme aucun quota). voice.log local contient diagnostics de démarrage, non versionné. Modèles, binaires, venv, workspace, last.json et configurations privées exclus de Git.

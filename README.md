@@ -318,6 +318,10 @@ uv run --no-project .\scripts\sync-ai.py
 
 [Murloc Windows setup and operations guide (French)](./scripts/Murloc/README.md) covers Tailscale Funnel, private connector setup, desktop control, temporary file transfers and background jobs across chats. Keep the connector URL private. Anyone with it can run commands as your Windows user.
 
+### Optional local voice assistant
+
+[Murloc Voice](./scripts/MurlocVoice/README.md) provides local speech recognition, microphone/output routing and automatic Claude/Codex/Antigravity requests. Copy the source folder into your projects directory and run install.ps1 there. Read the security and validation notes before enabling automatic YOLO requests.
+
 ## 9. Browser
 
 - **Web apps:** open Gmail, Google Photos or Google Maps in Chrome, then `⋮` → **Cast, save, and share** → **Install page as app**.

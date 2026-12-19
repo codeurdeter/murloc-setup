@@ -90,3 +90,5 @@ This file (`C:\Users\basto\AGENTS.md`) is the **single source of truth** shared 
   - Start Menu shortcut: `Dell Thermal Mode`
 
 - **Murloc maintenance (2026-12-19):** MurlocWindows runs elevated on this PC; keep the bearer URL private. Docker VHDX is sparse: 58.501 GiB logical, 19.565 GiB allocated; fstrim completed but DiskPart compact refused sparse files. No data deleted. See scripts/Murloc/maintenance-2026-12-19.md in the setup repo.
+
+- **Murloc Voice (2026-12-19):** local Windows voice assistant in ~/projects/MurlocVoice; source and installation instructions in scripts/MurlocVoice/README.md. Automatic voice send, end marker, long dictation, WASAPI paired output, Whisper CPU priority and preloading; no extra API key. New YOLO requests require unlocked Windows. See validation and limits in the dedicated README.

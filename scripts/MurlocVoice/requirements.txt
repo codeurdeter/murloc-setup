@@ -1,0 +1,4 @@
+piper-tts==1.9.2
+sounddevice==0.5.6
+requests==2.34.2
+pywin32==312

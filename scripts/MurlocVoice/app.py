@@ -1,0 +1,155 @@
+from pathlib import Path
+import json, queue, threading, time, sys, tkinter as tk, logging
+from tkinter import ttk
+from router import route,context,DEFAULT
+from engines import ask,unlocked
+from quotas import get,pick,describe
+from speech import listen,speak,PRECISE
+ROOT=Path(__file__).resolve().parent
+logging.basicConfig(filename=ROOT/'voice.log',level=logging.INFO,format='%(asctime)s %(levelname)s %(message)s',encoding='utf-8')
+NAMES={'claude':'Claude','codex':'ChatGPT Codex','agy':'Google Gemini'}
+class App:
+    def __init__(self):
+        self.root=tk.Tk();self.root.title('Murloc Voice');self.root.geometry('760x580');self.root.protocol('WM_DELETE_WINDOW',self.root.iconify)
+        self.on=True;self.speaking=False;self.busy=False;self.closed=False;self.awake=0;self.precision=False;self.fast=False
+        self.selected=None;self.last=None;self.source=None;self.volume=75;self.dictating=False;self.parts=[];self.events=queue.Queue();self.tts=queue.Queue()
+        try:self.last=json.loads((ROOT/'last.json').read_text(encoding='utf-8'))
+        except Exception:pass
+        self.state=tk.StringVar(value='Initialisation du micro');self.prec=tk.BooleanVar(value=False)
+        f=ttk.Frame(self.root,padding=16);f.pack(fill='both',expand=True)
+        ttk.Label(f,text='MURLOC VOICE',font=('Segoe UI',22,'bold')).pack(anchor='w')
+        ttk.Label(f,textvariable=self.state,font=('Segoe UI',12)).pack(anchor='w',pady=8)
+        ttk.Label(f,text='Claude Sonnet · reprise 5 min · commandes locales · envoi automatique · YOLO').pack(anchor='w')
+        row=ttk.Frame(f);row.pack(fill='x',pady=8)
+        ttk.Button(row,text='Micro ON/OFF',command=self.toggle).pack(side='left')
+        ttk.Button(row,text='Quotas',command=lambda:self.handle('quelle IA')).pack(side='left')
+        ttk.Button(row,text='Nouveau chat',command=lambda:self.handle('nouvelle conversation')).pack(side='left')
+        ttk.Button(row,text='Quitter',command=self.quit).pack(side='right')
+        ttk.Checkbutton(f,text='Haute précision (Large V3)',variable=self.prec,command=self.set_precision).pack(anchor='w')
+        self.log=tk.Text(f,height=15,wrap='word',state='disabled');self.log.pack(fill='both',expand=True,pady=8)
+        self.entry=ttk.Entry(f);self.entry.pack(fill='x');self.entry.bind('<Return>',lambda e:self.typed())
+        row=ttk.Frame(f);row.pack(fill='x')
+        for label,cmd in [('Envoyer',self.typed),('Annuler',lambda:self.handle('annule'))]:
+            ttk.Button(row,text=label,command=cmd).pack(side='left',padx=3)
+        threading.Thread(target=self.voice,daemon=True).start()
+        threading.Thread(target=listen,args=(self,),daemon=True).start()
+        self.root.after(100,self.tick)
+        if '--minimized' in sys.argv:self.root.iconify()
+    def quit(self):self.closed=True;self.root.destroy()
+    def set_precision(self):
+        self.fast=False;self.precision=self.prec.get() and PRECISE.exists()
+        if not self.precision:self.prec.set(False)
+        self.say('Mode haute précision' if self.precision else 'Mode Turbo')
+    def typed(self):
+        if self.busy:return
+        s=self.entry.get();self.entry.delete(0,'end');self.source=None;self.awake=time.monotonic()+60;self.handle(s)
+    def toggle(self):
+        self.on=not self.on;self.awake=0;self.selected=None;self.dictating=False;self.parts=[];self.state.set('Micro actif' if self.on else 'Micro coupé')
+    def write(self,s):
+        self.log.configure(state='normal');self.log.insert('end',s+'\n\n');self.log.see('end');self.log.configure(state='disabled')
+    def say(self,s):self.write(s);self.speaking=True;self.tts.put((s,self.source,self.volume))
+    def voice(self):
+        while not self.closed:
+            s,source,volume=self.tts.get();self.speaking=True
+            try:speak(s,source,volume)
+            except Exception as e:self.events.put(('error','Synthèse : '+str(e)))
+            finally:self.speaking=not self.tts.empty()
+    def async_status(self,p=None):
+        def work():self.events.put(('say',' '.join(describe(x,get(x)) for x in ([p] if p else NAMES))))
+        threading.Thread(target=work,daemon=True).start()
+    def prepare(self,c,text):
+        if not text.strip():
+            self.selected=c
+            self.state.set('Écoute active : dicte ta demande')
+            return
+        self.selected=None;self.awake=0
+        if not unlocked():
+            self.say('Windows verrouillé. Déverrouille le PC pour lancer une IA en mode YOLO.');return
+        self.busy=True;self.state.set('Demande en cours')
+        def work():
+            try:
+                chosen=pick(c)
+                if not chosen:raise RuntimeError('Tous les quotas connus sont sous le seuil.')
+                self.events.put(('notice','Envoi à '+NAMES[chosen['provider']]+'.'))
+                answer,sid=ask(chosen,text)
+                self.events.put(('answer',(chosen,answer,sid)))
+            except Exception as e:self.events.put(('fail',str(e)))
+        threading.Thread(target=work,daemon=True).start()
+    def handle(self,s):
+        from router import norm,ALIASES,strip_end,has_end
+        if self.busy:return
+        finished=has_end(s);s=strip_end(s);n=norm(s)
+        if n in ('mode dictee','dictee longue'):
+            self.dictating=True;self.parts=[];self.state.set('Dictée longue : termine par Fin Murloc');return
+        if self.dictating:
+            if n in ('annule','en veille'):
+                self.dictating=False;self.parts=[];self.selected=None;self.awake=0;self.say('Dictée annulée.');return
+            if s:self.parts.append(s);self.write('Dictée : '+s)
+            if not finished:return
+            s=' '.join(self.parts);self.parts=[];self.dictating=False;n=norm(s)
+        if not n:return
+        self.write('Toi : '+s)
+        if n in ('parle plus fort','mets plus de volume','augmente le volume','plus de volume','parle moins fort','mets moins de volume','baisse le volume','diminue le volume','moins de volume'):
+            lower=any(x in n for x in ('moins','baisse','diminue'))
+            self.volume=max(0,min(100,self.volume+(-25 if lower else 25)))
+            self.say('Volume vocal : '+str(self.volume)+' pour cent.');return
+        if n in ('mode rapide','mode base'):
+            self.fast=True;self.precision=False;self.prec.set(False);self.say('Mode rapide Base.');return
+        if n in ('mode haute precision','haute precision','mode turbo'):
+            self.prec.set('precision' in n);self.set_precision();return
+        if n.startswith(('quel est l usage de ','usage de ','quota de ','quotas de ')):
+            alias=n.split(' de ',1)[1]
+            p=ALIASES.get(alias)
+            if p:self.async_status(p);return
+        r=route(s);k=r['kind']
+        if k=='status':self.async_status();return
+        if k=='help':
+            self.say('Dis demande à Claude Opus en effort max de, suivi de ta demande. Tu peux terminer par fin Murloc, demander les quotas, une nouvelle conversation, reprendre ou régler le volume.');return
+        if k=='cancel':self.selected=None;self.say('Annulé.');return
+        if k=='sleep':self.selected=None;self.awake=0;self.say('En veille.');return
+        if k=='new':self.selected=dict(DEFAULT,id=None,explicit=True);self.say('Nouvelle conversation Claude Sonnet.');return
+        if k=='continue':
+            if self.last and self.last.get('id'):self.selected=dict(self.last,explicit=True);self.say('Je reprends la dernière conversation Murloc Voice.')
+            else:self.say('Pas de conversation à reprendre.')
+            return
+        if k=='send':return
+        if k=='select':
+            self.prepare(dict(provider=r['provider'],model=r['model'],effort=r['effort'],id=None,explicit=True),r['text']);return
+        self.prepare(self.selected or context(self.last),r['text'])
+    def tick(self):
+        while True:
+            try:k,v=self.events.get_nowait()
+            except queue.Empty:break
+            if k=='wake':
+                if self.on:
+                    self.source=v;self.awake=time.monotonic()+60;self.state.set('Écoute active : '+v)
+            elif k=='heard':
+                if self.on:self.awake=time.monotonic()+60;self.handle(v)
+            elif k=='ready':self.state.set(v);logging.info(v)
+            elif k=='say':self.say(v)
+            elif k=='notice':self.write(v)
+            elif k=='error':self.write(v);self.state.set('Diagnostic : '+v[:90]);logging.warning('Erreur locale audio ou périphérique')
+            elif k=='fail':self.busy=False;self.state.set('Erreur distante');self.write(v);self.say('La demande a échoué. Vérifie le quota ou choisis une autre IA. Aucun renvoi automatique.')
+            elif k=='answer':
+                c,text,sid=v;self.busy=False;self.state.set('En attente de Hey Murloc')
+                if sid:
+                    self.last=dict(c,id=sid,at=time.time());self.last.pop('explicit',None)
+                    try:
+                        tmp=ROOT/'last.json.tmp';tmp.write_text(json.dumps(self.last),encoding='utf-8');tmp.replace(ROOT/'last.json')
+                    except OSError as e:self.write('Session non sauvegardée : '+str(e))
+                self.say(text)
+                if not sid:self.say('Identifiant de conversation non reçu, reprise indisponible.')
+        if self.awake and time.monotonic()>=self.awake and not self.busy and not self.speaking:
+            self.awake=0;self.selected=None;self.dictating=False;self.parts=[]
+            if self.on:self.state.set('En attente de Hey Murloc')
+        if not self.closed:self.root.after(100,self.tick)
+if __name__=='__main__':
+    import ctypes
+    k=ctypes.WinDLL('kernel32',use_last_error=True)
+    k.CreateMutexW.restype=ctypes.c_void_p
+    mutex=k.CreateMutexW(None,False,'Local\\MurlocVoiceSingleInstance')
+    if mutex and ctypes.get_last_error()!=183:
+        try:App().root.mainloop()
+        except Exception:
+            logging.exception('Erreur de démarrage')
+            raise
