@@ -47,3 +47,6 @@ Retour à Large V3 Turbo pour les demandes (le modèle complet reste installé),
 
 ### Fin de parole robuste
 Le niveau RMS seul pouvait garder la capture active 30 secondes dans le bruit ambiant, notamment après augmentation du gain Windows. WebRTC VAD (mode 3) remplace le seuil RMS pour distinguer la parole du bruit et clôturer après 700 ms sans parole. Le KWS continue à recevoir tous les blocs audio tant que le service n’est pas occupé, sans filtre VAD préalable. Transcription unique du segment depuis le réveil, puis retrait de la formule. Capture RAM 10 min indépendante ; aucun envoi de cet historique. Limite de sécurité de 30 s par segment maintenue. Aucun signal sonore de réveil. Validation sur voix réelle à confirmer.
+
+### Détection de secours
+Mesure réelle Realtek : 56 blocs classés parole sur 60 et aucun réveil Sherpa, sans saturation. Un Whisper Base local à deux threads vérifie désormais en parallèle les fenêtres de parole de 3,2 s uniquement pour la formule explicite « Bonjour ordinateur ». Il ne transcrit pas les demandes envoyées : Turbo doit confirmer la formule dans le segment du secours et retire tout ce qui la précède. Sherpa reste le chemin principal. Aucun son ni texte n’est transmis à distance avant le réveil. Charge CPU supplémentaire et faux négatifs possibles ; voix réelle à valider.

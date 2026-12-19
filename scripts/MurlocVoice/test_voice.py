@@ -44,6 +44,10 @@ class VoiceTests(unittest.TestCase):
         import webrtcvad
         from speech import speech_block
         self.assertFalse(speech_block(webrtcvad.Vad(3),bytes(3200)))
+    def test_fallback_wake(self):
+        from router import find_computer_wake
+        self.assertEqual(find_computer_wake("bruit de fond. Bonjour ordinateur, raconte une blague"),(True,"raconte une blague"))
+        self.assertEqual(find_computer_wake("Bonjour les amis"),(False,""))
     def test_computer_wake(self):
         from router import split_computer_wake
         self.assertEqual(split_computer_wake("Bonjour ordinateur, fais-moi une blague."),(True,"fais-moi une blague."))

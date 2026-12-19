@@ -48,6 +48,10 @@ def wake_candidate(s):
 def split_computer_wake(text):
     m=re.match(r"^\s*bonjour[\s,.-]+(?:l[’']\s*)?ordinateur\b[\s,.:;!?-]*",text,re.I)
     return (m is not None,text[m.end():].strip() if m else text.strip())
+def find_computer_wake(text):
+    """Locate a complete explicit wake phrase; never submit the preceding words."""
+    m=re.search(r"\bbonjour[\s,.-]+(?:l[’']\s*)?ordinateur\b[\s,.:;!?-]*",text,re.I)
+    return (m is not None,text[m.end():].strip() if m else '')
 def has_end(s):
     return bool(END_RAW.search(s))
 def strip_end(s):

@@ -14,8 +14,10 @@ class WakeSpotter:
         self.model=sherpa_onnx.KeywordSpotter(tokens=str(DIR/'tokens.txt'),encoder=str(DIR/f'encoder-{STEM}.int8.onnx'),decoder=str(DIR/f'decoder-{STEM}.onnx'),joiner=str(DIR/f'joiner-{STEM}.int8.onnx'),keywords_file=str(path),num_threads=1)
     def stream(self):return self.model.create_stream()
     def feed(self,stream,raw):
-        stream.accept_waveform(16000,np.frombuffer(raw,dtype='<i2').astype(np.float32)/32768)
+        samples=np.frombuffer(raw,dtype='<i2').astype(np.float32)/32768
+        stream.accept_waveform(16000,samples)
         while self.model.is_ready(stream):
             self.model.decode_stream(stream)
-        result=self.model.keyword_spotter.get_result(stream)
-        return (result.keyword,list(result.timestamps)) if result.keyword else None
+            result=self.model.keyword_spotter.get_result(stream)
+            if result.keyword:return (result.keyword,list(result.timestamps))
+        return None

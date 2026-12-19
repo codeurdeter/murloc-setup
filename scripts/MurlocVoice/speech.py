@@ -129,7 +129,7 @@ def speech_block(vad,raw):
 
 def listen(app):
     """Continuous RAM capture, independent of the slower recognition worker."""
-    from router import split_computer_wake,norm
+    from router import split_computer_wake,find_computer_wake,norm
     from collections import deque
     from kws import WakeSpotter
     spotter=WakeSpotter()
@@ -162,7 +162,7 @@ def listen(app):
             try:stream.close()
             except Exception:pass
     def newstate():
-        return dict(stream=spotter.stream(),origin=None,history=deque(maxlen=35),chunks=[],silence=0,floor=100,resample=None,first=False,cut=0,vad=webrtcvad.Vad(3),quiet=0)
+        return dict(stream=spotter.stream(),origin=None,history=deque(maxlen=90),chunks=[],silence=0,floor=100,resample=None,first=False,cut=0,vad=webrtcvad.Vad(3),quiet=0,last_probe=0,voice_blocks=deque(maxlen=32))
     def refresh():
         close_all();streams.clear();states.clear();names.clear()
         while not events.empty():
@@ -181,6 +181,20 @@ def listen(app):
         while not segments.empty():
             try:segments.get_nowait()
             except queue.Empty:break
+    def fallback():
+        try:base.start()
+        except Exception:logging.exception('Détecteur de secours indisponible');return
+        while not app.closed:
+            try:gen,name,start,end,raw=fallback_jobs.get(timeout=.2)
+            except queue.Empty:continue
+            if gen!=generation or owner is not None or not app.on or app.busy or app.speaking:continue
+            try:
+                text=base.transcribe(raw)
+                found,_=find_computer_wake(text)
+                if found and gen==generation and owner is None:
+                    try:fallback_hits.put_nowait((gen,name,start,end))
+                    except queue.Full:pass
+            except Exception:logging.exception('Détecteur de secours')
     def recognize():
         while not app.closed:
             try:gen,name,raw,first,cut=segments.get(timeout=.2)
@@ -191,6 +205,9 @@ def listen(app):
                 try:
                     # Decode only the captured utterance, not the ten-minute buffer.
                     text=large.transcribe(raw)
+                    if first=='fallback':
+                        found,text=find_computer_wake(text)
+                        if not found:logging.info('Réveil secours non confirmé par Turbo')
                     while True:
                         matched,rest=split_computer_wake(text)
                         if not matched:break
@@ -214,6 +231,7 @@ def listen(app):
         logging.info('KWS Sherpa-ONNX actif : Bonjour ordinateur')
         refresh();last_scan=time.monotonic()
         threading.Thread(target=recognize,daemon=True).start()
+        threading.Thread(target=fallback,daemon=True).start()
         def warm():
             try:large.start()
             except Exception:app.events.put(('error','Préchargement Whisper échoué'))
@@ -239,14 +257,31 @@ def listen(app):
             if rate!=16000:data,x['resample']=audioop.ratecv(data,2,1,rate,16000,x['resample'])
             rms=audioop.rms(data,2);loud=speech_block(x['vad'],data)
             x['quiet']=0 if loud else x['quiet']+1
+            x['voice_blocks'].append(loud)
             if owner is None or name==owner:
                 if not loud:x['floor']=.98*x['floor']+.02*rms
                 x['history'].append((t,data))
                 if x['origin'] is None:x['origin']=t-len(data)/32000
                 result=spotter.feed(x['stream'],data)
                 if not result and owner is None:
+                    # An independent, cheap local transcription is used only
+                    # to find the explicit wake phrase, never for the request.
+                    if t-x['last_probe']>=1.8 and sum(x['voice_blocks'])>=8:
+                        hist=list(x['history'])[-32:]
+                        if len(hist)>=16:
+                            try:fallback_jobs.put_nowait((generation,name,hist[0][0],hist[-1][0],b''.join(pcm for ts,pcm in hist)));x['last_probe']=t
+                            except queue.Full:pass
                     if x['quiet']>=30:
                         x['stream']=spotter.stream();x['origin']=None;x['quiet']=0
+                    try:hit=fallback_hits.get_nowait()
+                    except queue.Empty:hit=None
+                    if hit and hit[0]==generation and hit[1]==name and t-hit[3]<5:
+                        previous=[(ts,pcm) for ts,pcm in x['history'] if ts>=hit[2]]
+                        if previous:
+                            generation+=1;owner=name;deadline=now+60
+                            x['chunks']=[pcm for ts,pcm in previous];x['first']='fallback';x['cut']=0;x['silence']=min(x['quiet'],7)
+                            logging.info('Wake détecté par secours local (%s)',name);app.events.put(('wake',name))
+                            x['stream']=spotter.stream();x['origin']=None
                     continue
                 if result:
                     keyword,times=result
@@ -278,4 +313,4 @@ def listen(app):
                 deadline=now+60
     except Exception as e:app.events.put(('error','Micro/KWS : '+str(e)));logging.exception('Échec capture KWS')
     finally:
-        close_all();large.close()
+        close_all();large.close();base.close()
