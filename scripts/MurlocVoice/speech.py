@@ -135,6 +135,8 @@ def listen(app):
     spotter=WakeSpotter()
     owner=None;deadline=0;generation=0;blocked=False
     large=Whisper(LARGE,6)
+    base=Whisper(BASE,2)
+    fallback_jobs=queue.Queue(maxsize=1);fallback_hits=queue.Queue(maxsize=4)
     events=queue.Queue(maxsize=1200)
     segments=queue.Queue(maxsize=16)
     streams={};states={};rings={};names={}
