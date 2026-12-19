@@ -114,13 +114,14 @@ Set-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\Keyboard Layout" "Scanc
   ([byte[]](0,0,0,0, 0,0,0,0, 2,0,0,0, 0x1D,0,0x3A,0, 0,0,0,0)) -Type Binary
 ```
 
-### 🛡️ Hibernate when the lid closes
+### 🛡️ Keep working on AC and hibernate on battery when the lid closes
 
 This laptop can't turn itself on when the lid opens, so press the power button to resume.
 
 ```powershell
 powercfg /hibernate on
-powercfg /setacvalueindex SCHEME_CURRENT SUB_BUTTONS LIDACTION 2
+powercfg /setacvalueindex SCHEME_CURRENT SUB_BUTTONS LIDACTION 0
+powercfg /change standby-timeout-ac 0
 powercfg /setdcvalueindex SCHEME_CURRENT SUB_BUTTONS LIDACTION 2
 powercfg /setactive SCHEME_CURRENT
 ```
@@ -312,6 +313,10 @@ uv run --no-project .\scripts\sync-ai.py
 
 - **Add or edit an MCP server:** edit [`mcp.json`](./mcp.json) (supports `~/` paths and `${ENV_VAR}` placeholders so secrets stay out of Git), then re-run `uv run --no-project .\scripts\sync-ai.py`.
 - **Add a shared skill:** create `skills/<skill-name>/SKILL.md`, then run `uv run --no-project .\scripts\sync-ai.py` once to create the directory junctions. Subsequent edits inside that skill apply live across all CLIs and IDE extensions.
+
+### Optional remote MCP server
+
+[Murloc Windows setup and operations guide (French)](./scripts/Murloc/README.md) covers Tailscale Funnel, private connector setup, desktop control, temporary file transfers and background jobs across chats. Keep the connector URL private. Anyone with it can run commands as your Windows user.
 
 ## 9. Browser
 
