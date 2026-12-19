@@ -5,7 +5,6 @@ import tkinter as tk
 from tkinter import ttk,messagebox
 from gateway_common import ROOT,DATA,STATE,atomic,state,native,kill_tree,NO_WINDOW,interactive_session,process_snapshot,process_tree
 from claude_gateway import ClaudeGateway
-from nemotron_stt import model_available
 
 class Panel:
     def __init__(self):
@@ -17,9 +16,6 @@ class Panel:
         self.config=DATA/'preferences.json'
         try:prefs=json.loads(self.config.read_text(encoding='utf-8'))
         except (OSError,ValueError):prefs={'ai':True,'voice':True}
-        self.stt_choice=prefs.get('stt','whisper')
-        if self.stt_choice not in ('whisper','nemotron'):self.stt_choice='whisper'
-        self.stt_var=tk.StringVar(value=self.stt_choice)
         self.stt_info=tk.StringVar(value='Modèles de transcription déchargés')
         self.stt_ready=False;self.voice_stop_failed=False;self.voice_previous_pids=set()
         self.ai_var=tk.BooleanVar(value=False);self.voice_var=tk.BooleanVar(value=False)
@@ -34,10 +30,6 @@ class Panel:
         a=ttk.LabelFrame(f,text='Moteurs IA · commandes globales',padding=10);a.pack(fill='x',pady=5)
         ttk.Label(a,textvariable=self.status,justify='left',wraplength=690).pack(anchor='w')
         v=ttk.LabelFrame(f,text='Voice · Bonjour ordinateur',padding=10);v.pack(fill='x',pady=5)
-        selector=ttk.Frame(v);selector.pack(fill='x',pady=(0,4))
-        ttk.Label(selector,text='Transcription :').pack(side='left',padx=(0,8))
-        for key,label in (('whisper','Whisper Large V3'),('nemotron','Nemotron 3.5 (streaming)')):
-            ttk.Radiobutton(selector,text=label,variable=self.stt_var,value=key,command=self.switch_stt).pack(side='left',padx=(0,12))
         ttk.Label(v,textvariable=self.stt_info).pack(anchor='w')
         ttk.Label(v,textvariable=self.audio).pack(anchor='w')
         ttk.Label(v,textvariable=self.mics,justify='left',wraplength=690).pack(anchor='w')
@@ -55,7 +47,7 @@ class Panel:
         self.root.after(200,self.tick)
         if '--minimized' in sys.argv:self.root.iconify()
     def save(self):
-        atomic(self.config,{'ai':self.ai,'voice':self.voice is not None,'stt':self.stt_choice})
+        atomic(self.config,{'ai':self.ai,'voice':self.voice is not None})
     def publish(self):
         atomic(STATE,{'active':self.ai,'owner_pid':os.getpid(),'codex':bool(self.ai and self.ai_status.get('codex')=='Actif'),
             'codex_url':f'ws://127.0.0.1:{self.port}' if self.port else '',
@@ -118,45 +110,23 @@ class Panel:
             if not messagebox.askyesno('Arrêter Murloc AI','Arrêter Voice et les moteurs gérés ? Les tâches en cours seront interrompues.'):
                 self.ai_var.set(True);return
             self.stop_ai()
-    def model_error(self,choice):
-        required=['models/ggml-base-q5_1.bin','models/fr_FR-tom-medium.onnx']
-        if choice=='whisper':required.append('models/ggml-large-v3-q5_0.bin')
-        for rel in required:
+    def model_error(self):
+        for rel in ('models/ggml-base-q5_1.bin','models/ggml-large-v3-q5_0.bin','models/fr_FR-tom-medium.onnx'):
             if not (ROOT/rel).is_file():return 'Modèle audio manquant : '+rel
-        if choice=='nemotron' and not model_available(ROOT/'models'):
-            return 'Nemotron incomplet : lancer install.ps1 -Nemotron'
         return ''
-    def switch_stt(self):
-        chosen=self.stt_var.get()
-        if chosen==self.stt_choice:return
-        if chosen not in ('whisper','nemotron'):
-            self.stt_var.set(self.stt_choice);return
-        error=self.model_error(chosen)
-        if error:
-            self.stt_var.set(self.stt_choice);self.audio.set(error);return
-        active=self.voice is not None
-        if active and self.worker_busy and not messagebox.askyesno('Changer de transcription','Interrompre la demande vocale en cours et changer de modèle ?'):
-            self.stt_var.set(self.stt_choice);return
-        if active and not self.stop_voice():
-            self.stt_var.set(self.stt_choice);return
-        self.stt_choice=chosen;self.save()
-        if active:self.start_voice()
-        else:self.stt_info.set('Modèle sélectionné : '+self.engine_name()+' · Voice désactivé')
-    def engine_name(self):
-        return 'Nemotron 3.5' if self.stt_choice=='nemotron' else 'Whisper Large V3'
     def start_voice(self):
         if not self.ai:self.voice_var.set(False);return
         if self.voice:return
-        error=self.model_error(self.stt_choice)
+        error=self.model_error()
         if error:self.voice_var.set(False);self.audio.set(error);return
         if self.voice_previous_pids.intersection(process_snapshot()):
             self.voice_var.set(False);self.audio.set('Ancien processus Voice encore actif : démarrage refusé');return
         self.voice_previous_pids.clear()
         self.stt_ready=False;self.voice_stop_failed=False
-        self.stt_info.set('Chargement : '+self.engine_name())
+        self.stt_info.set('Chargement : '+'Whisper Large V3')
         try:
             exe=ROOT/'.venv'/'Scripts'/'python.exe'
-            p=subprocess.Popen([str(exe),'-u',str(ROOT/'voice_worker.py')],cwd=ROOT,env=dict(os.environ,MURLOC_STT_ENGINE=self.stt_choice),stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=open(DATA/'voice-worker.log','ab'),creationflags=NO_WINDOW)
+            p=subprocess.Popen([str(exe),'-u',str(ROOT/'voice_worker.py')],cwd=ROOT,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=open(DATA/'voice-worker.log','ab'),creationflags=NO_WINDOW)
             self.voice=p;self.voice_var.set(True);self.audio.set('Initialisation audio…')
             self.mics.set('Chargement des modèles et microphones…')
             def reader():
@@ -212,8 +182,8 @@ class Panel:
                 if self.ai_status.get(item[2])!=item[3]:self.ai_status[item[2]]=item[3];self.publish()
             elif item[0]=='voice' and item[1] is self.voice:
                 d=item[2];self.audio.set(d['state']);self.mics.set(d['mics']);self.worker_busy=d['busy']
-                self.stt_ready=bool(d.get('stt_ready')) and d.get('stt')==self.stt_choice
-                self.stt_info.set(('Actif : ' if self.stt_ready else 'Chargement : ')+self.engine_name())
+                self.stt_ready=bool(d.get('stt_ready')) and d.get('stt')=='whisper'
+                self.stt_info.set(('Actif : ' if self.stt_ready else 'Chargement : ')+'Whisper Large V3')
                 if d['log']!=self.last_voice:
                     self.last_voice=d['log'];self.log.configure(state='normal');self.log.delete('1.0','end');self.log.insert('end',d['log']);self.log.see('end');self.log.configure(state='disabled')
         # Local profile-only restart request; no arbitrary commands accepted.
@@ -222,7 +192,7 @@ class Panel:
             try:restart.unlink()
             except OSError:pass
             else:
-                prefs={'ai':self.ai,'voice':self.voice is not None,'stt':self.stt_choice}
+                prefs={'ai':self.ai,'voice':self.voice is not None}
                 if self.worker_busy or (self.claude and self.claude.count()):
                     atomic(DATA/'restart-result.json',{'ok':False,'reason':'active voice or Claude request'})
                 else:
@@ -268,40 +238,9 @@ class Panel:
             sample('ai_off');self.start_ai();self.start_voice()
             self.root.after(9000,lambda:sample('restored'))
         self.root.after(12000,voice_off)
-    def verify_stt_switch(self):
-        """Developer smoke test: switch live workers both ways without AI calls."""
-        report={'stages':[]};initial=self.stt_choice
-        choices=[initial,'nemotron' if initial=='whisper' else 'whisper',initial]
-        ai_pids={p.pid for p in (self.codex,self.agy) if p is not None}
-        previous=set()
-        def write():
-            atomic(DATA/'stt-switch-test.json',report)
-        def stage(index,started):
-            nonlocal previous
-            if self.worker_busy:
-                report['error']='Voice busy; test aborted';write();return
-            tree=process_tree(self.voice.pid) if self.voice else {}
-            expected=2 if choices[index]=='whisper' else 1
-            if not self.stt_ready or sum(name.lower()=='whisper-server.exe' for name in tree.values())!=expected:
-                if time.monotonic()-started>25:
-                    report['error']='Model not ready: '+choices[index];write();return
-                self.root.after(500,lambda:stage(index,started));return
-            overlap=previous.intersection(process_snapshot())
-            ai_same=ai_pids=={p.pid for p in (self.codex,self.agy) if p is not None}
-            report['stages'].append({'mode':choices[index],'voice_processes':tree,'old_remaining':sorted(overlap),'same_ai_pids':ai_same})
-            write()
-            if overlap or not ai_same:
-                report['error']='Process lifecycle mismatch';write();return
-            if index==len(choices)-1:
-                report['ok']=True;write();return
-            previous=set(tree)
-            self.stt_var.set(choices[index+1]);self.switch_stt()
-            start=time.monotonic()
-            self.root.after(500,lambda:stage(index+1,start))
-        self.root.after(500,lambda:stage(0,time.monotonic()))
     def quit(self):
         # Keep last preferences for the next login, while releasing all workers now.
-        before={'ai':self.ai,'voice':self.voice is not None,'stt':self.stt_choice}
+        before={'ai':self.ai,'voice':self.voice is not None}
         if self.stop_ai():atomic(self.config,before);self.root.destroy()
 
 if __name__=='__main__':
@@ -317,5 +256,4 @@ if __name__=='__main__':
     DATA.mkdir(parents=True,exist_ok=True)
     panel=Panel()
     if '--verify-lifecycle' in sys.argv:panel.verify_lifecycle()
-    if '--verify-stt-switch' in sys.argv:panel.verify_stt_switch()
     panel.root.mainloop()

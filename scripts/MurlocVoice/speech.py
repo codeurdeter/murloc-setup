@@ -263,13 +263,9 @@ def listen(app):
     owner=None;deadline=0;generation=0;blocked=False;pending=None;empty_count=0
     completed=queue.Queue();seen_stop=app.stop_serial
     progressive_rate=2.0;partial_inflight=False
-    streaming=getattr(app,'stt_engine','whisper')=='nemotron'
-    if streaming:
-        from nemotron_stt import Nemotron
-        large=Nemotron(MODELS,threads=4)
-    else:large=Whisper(FULL,8)
+    large=Whisper(FULL,8)
     base=Whisper(BASE,2)
-    logging.info('Moteur de transcription sélectionné : %s','Nemotron' if streaming else 'Whisper Large V3')
+    logging.info('Moteur de transcription sélectionné : Whisper Large V3')
     fallback_jobs=queue.Queue(maxsize=1);fallback_hits=queue.Queue(maxsize=4)
     events=queue.Queue(maxsize=1200)
     segments=queue.Queue(maxsize=16)
@@ -350,35 +346,18 @@ def listen(app):
                 if final:app.events.put(('audio_phase','transcribe'))
                 large.processing=True
                 try:
-                    if streaming:
-                        text=large.decode(gen,raw,final)
-                        if not final:continue
-                    else:
-                        # Never run expensive language detection on Large V3.
-                        # Base is already warm for wake detection. Use its language
-                        # metadata only, not its less accurate transcript.
-                        language='fr'
-                        try:
-                            sample=raw[cut:] if cut>0 and len(raw)-cut>=32000 else raw
-                            _,detected=base.transcribe(sample[:160000],language='auto',return_language=True)
-                            language=transcription_language(detected)
-                        except Exception:logging.warning('Détection de langue Base indisponible ; français conservé')
-                        logging.info('Langue de transcription : %s',language)
-                        text=large.transcribe(raw,language=language)
+                    # Never run expensive language detection on Large V3.
+                    # Base is already warm for wake detection. Use its language
+                    # metadata only, not its less accurate transcript.
+                    language='fr'
+                    try:
+                        sample=raw[cut:] if cut>0 and len(raw)-cut>=32000 else raw
+                        _,detected=base.transcribe(sample[:160000],language='auto',return_language=True)
+                        language=transcription_language(detected)
+                    except Exception:logging.warning('Détection de langue Base indisponible ; français conservé')
+                    logging.info('Langue de transcription : %s',language)
+                    text=large.transcribe(raw,language=language)
                     text,outcome=recognized_request(text,first)
-                    # Nemotron sometimes loses the French wake phrase or emits
-                    # no text. Recover with the already-loaded small model,
-                    # only for meaningful-length audio. Never send pre-wake
-                    # words if neither recognizer confirms a fallback wake.
-                    if streaming and outcome in ('empty','unconfirmed') and len(raw)>=38400:
-                        logging.info('Nemotron : %s ; secours Whisper Base',outcome)
-                        try:
-                            recovered=base.transcribe(raw)
-                            recovered_text,recovered_outcome=recognized_request(recovered,first)
-                            if recovered_outcome in ('request','wake_only'):
-                                text,outcome=recovered_text,recovered_outcome
-                                logging.info('Secours Base : %s',outcome)
-                        except Exception:logging.warning('Secours Base indisponible')
                 finally:
                     large.processing=False
                     if not final and gen==generation:partial_inflight=False
@@ -399,11 +378,6 @@ def listen(app):
                     elif outcome=='empty':app.events.put(('audio_phase','retry_request'))
                     completed.put((gen,False,outcome))
             except Exception as e:
-                if streaming:
-                    large.reset()
-                    if not final:
-                        logging.exception('Nemotron : segment partiel échoué, repli sur la phrase finale')
-                        continue
                 completed.put((gen,False,'empty'));app.events.put(('error',str(e)))
     def submit(name,raw,first,cut):
         nonlocal pending
@@ -422,7 +396,7 @@ def listen(app):
         def warm():
             try:
                 large.start();app.stt_ready=True
-                app.events.put(('ready','Moteur prêt : '+('Nemotron 3.5' if streaming else 'Whisper Large V3')))
+                app.events.put(('ready','Moteur prêt : '+'Whisper Large V3'))
             except Exception:
                 logging.exception('Préchargement du moteur de transcription échoué')
                 app.events.put(('error','Préchargement du moteur de transcription échoué'))
@@ -592,16 +566,6 @@ def listen(app):
                 deadline=now+(60 if app.dictating or app.selected else 15)
             x['silence']=0 if loud else x['silence']+1
             if x['progressive'] and loud:x['tail_voice']=True
-            # Stream only the stable prefix, leaving 0.6 s for VAD trimming.
-            # At most two snapshots wait; the final job always includes all PCM.
-            if streaming and x['silence']<7 and len(x['chunks'])<300 and segments.qsize()<2:
-                blocks=len(x['chunks'])-6
-                if blocks>=10 and blocks-x['prefix_blocks']>=10:
-                    stable=b''.join(x['chunks'][:blocks])
-                    try:
-                        segments.put_nowait((generation,name,stable,x['first'],x['cut'],False,False))
-                        x['prefix_blocks']=blocks
-                    except queue.Full:pass
             if x['silence']>=7 or len(x['chunks'])>=300:
                 raw=b''.join(x['chunks']);first=x['first'];cut=x['cut']
                 if x['silence']>=7 and len(raw)>32000:
