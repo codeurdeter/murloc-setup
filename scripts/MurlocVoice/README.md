@@ -185,3 +185,6 @@ La fenêtre liste chaque microphone transmettant réellement des blocs audio. Ac
   avec MURLOC_AEC=0 si le signal réel est dégradé. Test synthétique de
   suppression d'écho réussi ; pas encore de mesure acoustique sur le PC.
 - GPU : test annule sur demande. OpenVINO et Vulkan reconnaissaient Intel UHD 620, mais aucun gain de transcription valide. Large V3 Q5 reste sur CPU, huit threads. Aucun changement de routeur intelligent.
+
+### Correctif du blocage IA
+Le protocole Claude persistant a réussi deux tests isolés, mais deux demandes réelles sont restées sans réponse visible (dont une pendant plus de six minutes). Retour au processus Claude ponctuel avec stream-json et reprise native par ID, sans relance automatique. Délai de démarrage silencieux limité à 60 s pour Claude ; le délai normal des tâches longues reste inchangé après réception d’événements. Le fournisseur choisi, le PID Claude et le délai du premier événement sont journalisés sans contenu des demandes. Le statut affiche le fournisseur et le temps écoulé ; bouton Stop disponible. Le code persistant reste expérimental, non utilisé par défaut. Les autres optimisations audio et le CPU huit threads sont conservés.

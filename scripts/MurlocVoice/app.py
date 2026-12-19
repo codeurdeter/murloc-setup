@@ -11,7 +11,7 @@ NAMES={'claude':'Claude','codex':'ChatGPT Codex','agy':'Google Gemini'}
 class App:
     def __init__(self):
         self.root=tk.Tk();self.root.title('Murloc Voice');self.root.geometry('760x580');self.root.protocol('WM_DELETE_WINDOW',self.root.iconify)
-        self.on=True;self.speaking=False;self.busy=False;self.closed=False;self.awake=0;self.audio_phase='idle';self.interrupted=False;self.stop_audio=threading.Event();self.deferred=None;self.turn=None;self.stop_serial=0
+        self.on=True;self.speaking=False;self.busy=False;self.closed=False;self.awake=0;self.audio_phase='idle';self.interrupted=False;self.stop_audio=threading.Event();self.deferred=None;self.turn=None;self.stop_serial=0;self.turn_started=0;self.turn_provider=''
         self.selected=None;self.last=None;self.source=None;self.volume=75;self.dictating=False;self.parts=[];self.events=queue.Queue();self.tts=queue.Queue()
         try:self.last=json.loads((ROOT/'last.json').read_text(encoding='utf-8'))
         except Exception:pass
@@ -24,6 +24,7 @@ class App:
         row=ttk.Frame(f);row.pack(fill='x',pady=8)
         ttk.Button(row,text='Micro ON/OFF',command=self.toggle).pack(side='left')
         ttk.Button(row,text='Quotas',command=lambda:self.handle('quelle IA')).pack(side='left')
+        ttk.Button(row,text='Stop',command=self.stop_everything).pack(side='left')
         ttk.Button(row,text='Nouveau chat',command=lambda:self.handle('nouvelle conversation')).pack(side='left')
         ttk.Button(row,text='Quitter',command=self.quit).pack(side='right')
         ttk.Label(f,text='Réveil : Bonjour ordinateur · Whisper Large V3').pack(anchor='w')
@@ -102,17 +103,21 @@ class App:
         if not unlocked():
             logging.info('Envoi bloqué : Windows verrouillé')
             self.say('Windows verrouillé. Déverrouille le PC pour lancer une IA en mode YOLO.');return
-        self.interrupted=False;self.stop_audio=threading.Event();self.turn=TurnCancel();turn=self.turn;self.busy=True;self.state.set('IA : réflexion en cours…');source=self.source;volume=self.volume
+        self.interrupted=False;self.stop_audio=threading.Event();self.turn=TurnCancel();turn=self.turn;self.busy=True;self.turn_started=time.monotonic();self.turn_provider='Sélection IA';self.state.set('Sélection de l’IA…');source=self.source;volume=self.volume
         logging.info('Demande envoyée au routeur')
         def work():
             try:
                 chosen=pick(c)
                 turn.check()
                 if not chosen:raise RuntimeError('Aucune IA disponible : quotas sous le seuil ou reconnexion nécessaire.')
+                logging.info('Routeur : fournisseur=%s modele=%s reprise=%s',chosen['provider'],chosen.get('model'),bool(chosen.get('id')))
+                self.events.put(('turn_event',(turn,'provider',NAMES[chosen['provider']])))
                 self.events.put(('turn_event',(turn,'notice','Envoi à '+NAMES[chosen['provider']]+'.')))
                 answer,sid,streamed=ask(chosen,text,on_text=lambda chunk:self.events.put(('turn_event',(turn,'speech_chunk',(chunk,source,volume)))) if not turn.event.is_set() else None,voice_input=source is not None,cancel=turn)
                 self.events.put(('turn_event',(turn,'answer',(chosen,answer,sid,streamed,source,volume))))
-            except Exception as e:self.events.put(('turn_event',(turn,'fail',str(e))))
+            except Exception as e:
+                logging.warning('Echec demande IA : %s (%s)',type(e).__name__,chosen['provider'] if 'chosen' in locals() and chosen else 'routeur')
+                self.events.put(('turn_event',(turn,'fail',str(e))))
         threading.Thread(target=work,daemon=True).start()
     def handle(self,s):
         from router import norm,ALIASES,strip_end,has_end,stop_match
@@ -194,6 +199,7 @@ class App:
                 serial,text=v
                 if serial==self.stop_serial and not self.busy:self.say(text)
             elif k=='say':self.say(v)
+            elif k=='provider':self.turn_provider=v
             elif k=='notice':self.write(v)
             elif k=='speech_chunk':
                 if not self.interrupted:self.state.set('Réponse vocale en cours…');self.speaking=True;self.tts.put(v)
@@ -223,6 +229,9 @@ class App:
                     if not streamed:
                         self.speaking=True;self.tts.put((text,source,volume))
                     if not sid:self.say('Identifiant de conversation non reçu, reprise indisponible.')
+        if self.busy and not self.speaking:
+            elapsed=int(time.monotonic()-self.turn_started)
+            if self.turn_provider:self.state.set(f'{self.turn_provider} : réflexion en cours… ({elapsed} s)')
         if self.awake and time.monotonic()>=self.awake and not self.busy and not self.speaking and self.audio_phase!='transcribe':
             self.awake=0;self.selected=None;self.dictating=False;self.parts=[]
             if self.on:self.state.set('En attente de Bonjour ordinateur')

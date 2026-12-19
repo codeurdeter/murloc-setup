@@ -201,7 +201,8 @@ def claude_stream(args,data,timeout,on_text,cancel=None,live=None):
     session=live if live is not None else ClaudeProcess(args)
     p=session.p;q=session.q;stderr=session.stderr
     if cancel:cancel.attach(p)
-    start=time.monotonic();first=True;message_text='';last_text=''
+    start=time.monotonic();last_event=start;first=True;message_text='';last_text=''
+    logging.info('Claude CLI lancee : PID %s, protocole %s',p.pid,'persistant' if live else 'ponctuel')
     try:
         if live is None:
             p.stdin.write(data);p.stdin.close()
@@ -212,12 +213,19 @@ def claude_stream(args,data,timeout,on_text,cancel=None,live=None):
             if cancel:cancel.check()
             remaining=timeout-(time.monotonic()-start)
             if remaining<=0:raise subprocess.TimeoutExpired(args,timeout)
-            try:line=q.get(timeout=remaining)
-            except queue.Empty:raise subprocess.TimeoutExpired(args,timeout)
+            try:line=q.get(timeout=min(1.0,remaining))
+            except queue.Empty:
+                # A silent startup is not useful. After valid protocol
+                # events, preserve the normal long-running tool budget.
+                if last_event==start and time.monotonic()-start>=60:
+                    raise RuntimeError('Claude ne renvoie aucun événement après 60 secondes.')
+                continue
             if line is None:break
             try:o=json.loads(line)
             except (ValueError,UnicodeError):continue
             if not isinstance(o,dict):continue
+            if last_event==start:logging.info('Claude premier evenement %.2fs (%s)',time.monotonic()-start,o.get('type','?'))
+            last_event=time.monotonic()
             sid=o.get('session_id') or sid
             if o.get('type')=='stream_event':
                 event=o.get('event') or {};delta=event.get('delta') or {}
@@ -257,7 +265,7 @@ def ask(c,prompt,on_text=None,voice_input=True,cancel=None):
     if not unlocked():raise RuntimeError('Session verrouillée : lancement YOLO refusé.')
     args,data,timeout=build(c,prompt,voice_input=voice_input)
     if c['provider']=='claude':
-        answer,sid,spoken=persistent_claude(c,args,data,timeout,on_text,cancel=cancel)
+        answer,sid,spoken=claude_stream(args,data,timeout,on_text,cancel=cancel)
         return answer,sid,spoken and on_text is not None
     r=run(args,data,timeout,cancel=cancel);raw=r.stdout.decode('utf-8','replace')
     p=c['provider'];sid=c.get('id');answer=None;err=[]
