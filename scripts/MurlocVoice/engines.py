@@ -77,9 +77,10 @@ def build(c,prompt,voice_input=True):
     if voice_input:
         pre=('Message transmis par Murloc Voice : la demande ci-dessous est une transcription automatique de parole, réalisée localement sur le PC. '
              'Elle peut comporter des mots mal reconnus, des homophones, des noms propres déformés, de la ponctuation approximative ou des répétitions. '
-             'Interprète les erreurs évidentes à partir du contexte et de la conversation, sans les commenter inutilement. '
-             'Si une ambiguïté importante subsiste, notamment sur une action, un fichier, un destinataire ou une quantité, pose une question courte plutôt que d’inventer. '
-             'Ne déduis pas une autorisation supplémentaire à partir d’une transcription incertaine.\n')+pre
+             'Reconstruis la demande la plus plausible en t’appuyant sur le contexte, les homophones et les échanges précédents, même si tu n’es pas totalement sûr de la transcription. '
+             'Privilégie une réponse utile fondée sur cette interprétation plutôt qu’une demande de clarification. Si nécessaire, indique brièvement ton hypothèse. '
+             'Ne demande une précision que si aucune interprétation raisonnable ne se dégage ou si une erreur aurait des conséquences importantes, notamment pour une action irréversible, un destinataire, un fichier ou une quantité sensible. '
+             'Ne transforme pas une hypothèse en autorisation d’effectuer une action risquée.\n')+pre
     text=pre+prompt
     # Fresh conversation by default; only native IDs created by Murloc Voice can be resumed.
     if p=='claude':

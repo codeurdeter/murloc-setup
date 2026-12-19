@@ -89,6 +89,9 @@ class VoiceTests(unittest.TestCase):
             args,data,_=build({"provider":provider},"une blague")
             text=data.decode() if data else args[-1]
             self.assertIn("transcription automatique",text)
+            self.assertIn("la plus plausible",text)
+            self.assertIn("pas totalement sûr",text)
+            self.assertIn("action risquée",text)
             self.assertIn("une blague",text)
             args,data,_=build({"provider":provider},"une blague",voice_input=False)
             text=data.decode() if data else args[-1]

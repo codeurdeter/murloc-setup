@@ -71,7 +71,10 @@ pas les comptes, historiques, modèles binaires ni enregistrements.
 - Whisper Large V3 Q5 complet : serveur local préchargé, huit threads, contexte
   encodeur proportionnel à l'audio, best_of=1, CPU. Turbo est conservé sur disque,
   pas de mode rapide accessible. Le texte de la demande est accompagné d'un
-  pré-prompt signalant la dictée locale et ses erreurs possibles.
+  pré-prompt signalant la dictée locale et ses erreurs possibles. Il demande de
+  reconstruire la demande la plus plausible même en cas de doute, plutôt que
+  demander systématiquement une précision. Une hypothèse ne vaut pas autorisation
+  pour une action risquée.
 - Piper Tom français masculin, modèle préchargé et première synthèse silencieuse
   au démarrage. Claude stream-json : lecture des phrases/clause initiale dès
   disponibilité, pas de répétition volontaire du résultat final. Codex/AGY :
