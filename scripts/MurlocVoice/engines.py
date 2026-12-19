@@ -1,5 +1,5 @@
 from pathlib import Path
-import ctypes, json, os, re, subprocess, time, threading, queue, logging
+import ctypes, json, os, re, subprocess, time, threading, queue, logging, atexit
 ROOT=Path(__file__).resolve().parent
 WORK=ROOT/'workspace'; WORK.mkdir(exist_ok=True)
 FLAGS=0x08000000
@@ -134,27 +134,80 @@ class SpokenChunks:
     def flush(self):
         self._emit(self.buffer);self.buffer=''
 
-def claude_stream(args,data,timeout,on_text,cancel=None):
+class ClaudeProcess:
+    """One native Claude session, reusable until its five-minute idle limit."""
+    def __init__(self,args):
+        self.p=subprocess.Popen(args,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,cwd=WORK,creationflags=FLAGS)
+        self.q=queue.Queue();self.stderr=bytearray();self.sid=None;self.key=None;self.timer=None
+        def reader():
+            try:
+                for line in self.p.stdout:self.q.put(line)
+            finally:self.q.put(None)
+        def read_err():
+            while True:
+                b=self.p.stderr.read(4096)
+                if not b:break
+                self.stderr.extend(b)
+                if len(self.stderr)>16000:del self.stderr[:-16000]
+        threading.Thread(target=reader,daemon=True).start()
+        threading.Thread(target=read_err,daemon=True).start()
+    def close(self):
+        if self.timer:self.timer.cancel()
+        if self.p.poll() is None:TurnCancel._terminate(self.p)
+        try:self.p.wait(timeout=3)
+        except subprocess.TimeoutExpired:self.p.kill()
+        for stream in (self.p.stdin,self.p.stdout,self.p.stderr):
+            try:stream.close()
+            except Exception:pass
+
+_CLAUDE_LOCK=threading.RLock()
+_LIVE_CLAUDE=None
+
+def close_claude():
+    global _LIVE_CLAUDE
+    with _CLAUDE_LOCK:
+        if _LIVE_CLAUDE is not None:
+            _LIVE_CLAUDE.close();_LIVE_CLAUDE=None
+
+atexit.register(close_claude)
+
+def persistent_claude(c,args,data,timeout,on_text,cancel=None):
+    global _LIVE_CLAUDE
+    key=(c.get('model'),c.get('effort'))
+    with _CLAUDE_LOCK:
+        live=_LIVE_CLAUDE
+        if not (live and live.p.poll() is None and c.get('id') and live.sid==c['id'] and live.key==key):
+            close_claude()
+            live=ClaudeProcess(args+['--input-format','stream-json'])
+            live.key=key;_LIVE_CLAUDE=live
+        else:logging.info('Claude CLI persistante réutilisée')
+        if live.timer:live.timer.cancel()
+        try:
+            result,sid,spoken=claude_stream(args,data,timeout,on_text,cancel=cancel,live=live)
+            live.sid=sid
+            def expire():
+                with _CLAUDE_LOCK:
+                    if _LIVE_CLAUDE is live:close_claude()
+            live.timer=threading.Timer(300,expire);live.timer.daemon=True;live.timer.start()
+            return result,sid,spoken
+        except Exception:
+            # Never replay a possibly executed prompt.
+            close_claude();raise
+
+def claude_stream(args,data,timeout,on_text,cancel=None,live=None):
     if cancel:cancel.check()
     chunks=SpokenChunks(on_text or (lambda text:None))
-    q=queue.Queue();stderr=bytearray();result=None;sid=None;failure=False
-    p=subprocess.Popen(args,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,cwd=WORK,creationflags=FLAGS)
+    result=None;sid=None;failure=False
+    session=live if live is not None else ClaudeProcess(args)
+    p=session.p;q=session.q;stderr=session.stderr
     if cancel:cancel.attach(p)
-    def reader():
-        try:
-            for line in p.stdout:q.put(line)
-        finally:q.put(None)
-    def read_err():
-        while True:
-            b=p.stderr.read(4096)
-            if not b:break
-            stderr.extend(b)
-            if len(stderr)>16000:del stderr[:-16000]
-    threading.Thread(target=reader,daemon=True).start()
-    threading.Thread(target=read_err,daemon=True).start()
     start=time.monotonic();first=True;message_text='';last_text=''
     try:
-        p.stdin.write(data);p.stdin.close()
+        if live is None:
+            p.stdin.write(data);p.stdin.close()
+        else:
+            envelope={'type':'user','message':{'role':'user','content':data.decode('utf-8')},'parent_tool_use_id':None,'session_id':live.sid or ''}
+            p.stdin.write((json.dumps(envelope,ensure_ascii=False)+'\n').encode('utf-8'));p.stdin.flush()
         while True:
             if cancel:cancel.check()
             remaining=timeout-(time.monotonic()-start)
@@ -180,8 +233,9 @@ def claude_stream(args,data,timeout,on_text,cancel=None):
             elif o.get('type')=='result':
                 result=o.get('result')
                 failure=bool(o.get('is_error')) or o.get('subtype') not in (None,'success')
+                if live is not None:break
         if cancel:cancel.check()
-        rc=p.wait(timeout=max(1,timeout-(time.monotonic()-start)))
+        rc=0 if live is not None else p.wait(timeout=max(1,timeout-(time.monotonic()-start)))
         if rc or failure or not isinstance(result,str) or not result.strip():
             raise RuntimeError('Claude CLI : '+(str(result or '')+' '+stderr.decode('utf-8','replace'))[-1800:])
         chunks.flush()
@@ -196,18 +250,14 @@ def claude_stream(args,data,timeout,on_text,cancel=None):
         logging.info('Claude terminé %.2fs',time.monotonic()-start)
         return result,sid,chunks.spoken
     finally:
-        if p.poll() is None:
-            p.kill()
-            p.wait()
-        p.stdout.close();p.stderr.close()
-        if not p.stdin.closed:p.stdin.close()
+        if live is None:session.close()
 
 def ask(c,prompt,on_text=None,voice_input=True,cancel=None):
     if cancel:cancel.check()
     if not unlocked():raise RuntimeError('Session verrouillée : lancement YOLO refusé.')
     args,data,timeout=build(c,prompt,voice_input=voice_input)
     if c['provider']=='claude':
-        answer,sid,spoken=claude_stream(args,data,timeout,on_text,cancel=cancel)
+        answer,sid,spoken=persistent_claude(c,args,data,timeout,on_text,cancel=cancel)
         return answer,sid,spoken and on_text is not None
     r=run(args,data,timeout,cancel=cancel);raw=r.stdout.decode('utf-8','replace')
     p=c['provider'];sid=c.get('id');answer=None;err=[]

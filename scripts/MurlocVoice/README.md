@@ -126,9 +126,8 @@ du travail inutile ; le gain de bout en bout n'est pas encore mesuré.
 Ne pas lancer quatre instances de Whisper sur les quatre cœurs : contention et
 perte de contexte possibles. Pistes à benchmarker séparément : moteur INT8/OpenVINO
 ou Vulkan compatible Intel UHD 620 ; transcription progressive sur frontières
-de parole. Pas d'accélération GPU ni de streaming Whisper actuellement validés.
-Pas d'annulation d'écho acoustique : les haut-parleurs peuvent déclencher un mot
-de contrôle. Si bruit constant, le VAD peut encore se tromper.
+de parole. Pas d'accélération GPU validée ; voir la transcription anticipée ci-dessous.
+L'annulation d'écho ne supprime pas tous les sons du système ; validation physique nécessaire. Si bruit constant, le VAD peut encore se tromper.
 
 ## Sécurité, état et validation
 
@@ -151,7 +150,7 @@ reprise distante Codex/AGY, dictée longue et interruption de tous les CLI reste
 à confirmer en utilisation réelle. Installation vierge non rejouée.
 Dernière lecture réelle : Claude 35 % / 12 %, Codex 80 % / 20 %, Gemini AGY court désactivé / semaine 0 %. Quotas variables ; ces valeurs ne sont pas des constantes.
 
-Tests : .venv\Scripts\python.exe -m unittest -v test_voice (14 tests). Le diagnostic smoke_local.py effectue des transcriptions synthétiques sans IA distante.
+Tests : .venv\Scripts\python.exe -m unittest -v test_voice (17 tests). Le diagnostic smoke_local.py effectue des transcriptions synthétiques sans IA distante.
 Journal voice.log : étapes, timings, erreurs et périphériques, pas de dictée brute.
 La fenêtre peut afficher les échanges ; last.json stocke le dernier ID natif et la
 date. Modèles, binaires, environnement Python, workspace, last.json, journaux et
@@ -159,3 +158,34 @@ audio-routes.json sont exclus du dépôt. Ne pas versionner de données privées
 
 ### Microphones en écoute
 La fenêtre liste chaque microphone transmettant réellement des blocs audio. Actualisation toutes les 500 ms ; une entrée silencieuse reste listée si ses blocs arrivent, tandis qu’une entrée sans bloc depuis plus de deux secondes disparaît. La liste reste visible durant la transcription, la réflexion et la lecture. Micro OFF affiche « Microphones coupés ». Les périphériques nouvellement branchés apparaissent après le rescan WASAPI existant (en veille, toutes les 45 s au plus lorsque les conditions le permettent).
+
+## Optimisations de latence : transcription anticipée, processus persistants et AEC
+
+- Transcription Large V3 anticipée : un préfixe par demande, à une pause de 300 ms
+  après six secondes de capture, ou sans aucune pause après huit secondes.
+  Le calcul est local, pendant que la capture continue. Aucune soumission à
+  l'IA avant la fin de parole. À la coupure forcée, le second morceau reprend
+  deux secondes de son ; fusion sur un raccord lexical unique d'au moins deux
+  mots, sinon transcription du clip intégral conservé. Pas de découpage en
+  quatre processus concurrents. Une mauvaise fusion ou une nouvelle
+  transcription peuvent annuler le gain ; à mesurer sur des demandes réelles.
+- Claude : processus natif persistant en stream-json pour la même session,
+  modèle et effort ; fermeture après cinq minutes d'inactivité, changement de
+  session/modèle ou erreur. Test distant réel sur deux demandes courtes :
+  5,55 s puis 4,62 s, même ID et même processus. Codex et AGY gardent leur
+  lancement par demande. Stop ordinateur conserve l'annulation du processus ;
+  aucun renvoi automatique après erreur.
+- Annulation d'écho : pywebrtc-audio 0.2.0, référence PCM de la propre sortie
+  vocale, alignement estimé par les horodatages audio, filtre par micro.
+  Le tampon brut de dix minutes reste indépendant. Désactiver au démarrage
+  avec MURLOC_AEC=0 si le signal réel est dégradé. Test synthétique de
+  suppression d'écho réussi ; pas encore de mesure acoustique sur le PC.
+- GPU : Vulkan 1.3.215 et OpenVINO 2024.6 détectent l'Intel UHD 620.
+  OpenVINO expose FP16/FP32 mais pas INT8 GPU dans les capacités annoncées.
+  Le téléchargement des poids de l'encodeur Large V3 OpenVINO a bloqué à
+  zéro octet après plusieurs minutes et le test a été arrêté. probe_gpu.py
+  permet de reprendre le diagnostic avec un environnement OpenVINO séparé
+  et les fichiers openvino_encoder_model.xml/.bin dans
+  downloads/openvino-large-v3. Ce test n'est qu'un benchmark encodeur,
+  pas une validation du pipeline de transcription. CPU Q5 à huit threads
+  reste le moteur actif. Aucun changement de routeur intelligent.

@@ -2,7 +2,7 @@ from pathlib import Path
 import json, queue, threading, time, sys, tkinter as tk, logging
 from tkinter import ttk
 from router import route,context,DEFAULT
-from engines import ask,unlocked,TurnCancel
+from engines import ask,unlocked,TurnCancel,close_claude
 from quotas import refresh,pick,describe
 from speech import listen,speak,warm_voice
 ROOT=Path(__file__).resolve().parent
@@ -39,7 +39,10 @@ class App:
         threading.Thread(target=self.quota_worker,daemon=True).start()
         self.root.after(100,self.tick)
         if '--minimized' in sys.argv:self.root.iconify()
-    def quit(self):self.closed=True;self.root.destroy()
+    def quit(self):
+        self.closed=True
+        if self.turn:self.turn.cancel()
+        close_claude();self.root.destroy()
     def typed(self):
         if self.busy:return
         s=self.entry.get();self.entry.delete(0,'end');self.source=None;self.awake=time.monotonic()+60;self.handle(s)

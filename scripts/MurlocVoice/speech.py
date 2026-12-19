@@ -4,6 +4,7 @@ import requests, sounddevice as sd
 import json, numpy as np, logging
 import webrtcvad
 from audio_route import choose_output
+from echo_cancel import REFERENCE,MicEcho,enabled as echo_enabled
 ROOT=Path(__file__).resolve().parent
 WAKE_DIAG=ROOT/'wake-debug.tmp'
 WAKE_DIAG_FLAG=ROOT/'wake-debug-until.tmp'
@@ -94,6 +95,7 @@ def speak(text,source=None,volume=75,stop=None):
     info=sd.query_devices(device,'output')
     target=int(info['default_samplerate'])
     channels=min(2,info['max_output_channels'])
+    REFERENCE.begin()
     def play(raw,rate,src_channels,out):
         if rate!=target:raw,_=audioop.ratecv(raw,2,src_channels,rate,target,None)
         data=np.frombuffer(raw,dtype='<i2').reshape(-1,src_channels).astype(np.float32)/32768
@@ -101,8 +103,10 @@ def speak(text,source=None,volume=75,stop=None):
         if src_channels==1 and channels==2:data=np.repeat(data,2,axis=1)
         elif src_channels==2 and channels==1:data=data.mean(axis=1,keepdims=True)
         for pos in range(0,len(data),max(1,target//20)):
-            if stop is not None and stop.is_set():out.abort();return
-            out.write(data[pos:pos+max(1,target//20)])
+            if stop is not None and stop.is_set():out.abort();REFERENCE.end();return
+            block=data[pos:pos+max(1,target//20)]
+            REFERENCE.put(block,target,time.monotonic()+float(out.latency))
+            out.write(block)
     # Piper yields one sentence at a time; playback starts without waiting for
     # a full reply WAV. Fall back only if no speech has yet been played.
     played=False;t=time.monotonic()
@@ -110,7 +114,7 @@ def speak(text,source=None,volume=75,stop=None):
         voice=warm_voice()
         with sd.OutputStream(device=device,samplerate=target,channels=channels,dtype='float32') as out:
             for chunk in voice.synthesize(text[:3500]):
-                if stop is not None and stop.is_set():out.abort();return
+                if stop is not None and stop.is_set():out.abort();REFERENCE.end();return
                 if not played:logging.info('TTS premier audio %.2fs',time.monotonic()-t)
                 played=True
                 play(chunk.audio_int16_bytes,chunk.sample_rate,chunk.sample_channels,out)
@@ -131,6 +135,27 @@ def speech_block(vad,raw):
     frames=[raw[i:i+640] for i in range(0,len(raw)-639,640)]
     return bool(frames) and sum(vad.is_speech(frame,16000) for frame in frames)>=max(1,(len(frames)+2)//3)
 
+def join_overlapping_text(prefix,tail):
+    """Join only when a reliable shared word sequence identifies the boundary."""
+    import re
+    from router import norm
+    a=list(re.finditer(r"[^\W_]+",prefix))
+    b=list(re.finditer(r"[^\W_]+",tail))
+    aw=[norm(m.group()) for m in a];bw=[norm(m.group()) for m in b]
+    matches=[]
+    for size in range(min(7,len(a),len(b)),1,-1):
+        for trailing in range(min(2,len(a)-size)+1):
+            start=len(a)-trailing-size
+            for offset in range(min(3,len(b)-size)+1):
+                if aw[start:start+size]==bw[offset:offset+size]:
+                    matches.append((size,start,offset))
+        if matches:break
+    if len(matches)!=1:return None
+    size,start,offset=matches[0]
+    # Replace the uncertain end of the first window with the second window.
+    head=prefix[:a[start].start()].rstrip()
+    return ' '.join(x for x in (head,tail[b[offset].start():].strip()) if x)
+
 def listening_mics(names,last_frames,now,enabled=True):
     """Report only microphones which have delivered recent capture blocks."""
     if not enabled:return ()
@@ -143,6 +168,7 @@ def listen(app):
     from collections import deque
     from kws import WakeSpotter
     spotter=WakeSpotter()
+    aec_enabled=echo_enabled()
     vosk_model=None
     def load_vosk():
         nonlocal vosk_model
@@ -180,10 +206,11 @@ def listen(app):
             if not app.on:
                 ring.clear();return
             stamp=time.monotonic();last_frames[i]=stamp;raw=bytes(data)
+            adc_start=stamp-max(0,min(.5,float(t.currentTime-t.inputBufferAdcTime))) if t.inputBufferAdcTime else stamp-len(raw)/2/rate
             ring.append((stamp,raw))
             while ring and stamp-ring[0][0]>600:ring.popleft()
             if app.on:
-                try:events.put_nowait((i,raw,rate,stamp,d['name']))
+                try:events.put_nowait((i,raw,rate,stamp,d['name'],adc_start))
                 except queue.Full:pass
         stream=sd.RawInputStream(device=i,samplerate=rate,channels=1,dtype='int16',blocksize=max(1,rate//10),callback=cb)
         try:stream.start()
@@ -195,7 +222,7 @@ def listen(app):
             try:stream.close()
             except Exception:pass
     def newstate():
-        return dict(stream=spotter.stream(),origin=None,history=deque(maxlen=90),chunks=[],silence=0,floor=100,resample=None,first=False,cut=0,vad=webrtcvad.Vad(3),quiet=0,last_probe=0,voice_blocks=deque(maxlen=32),levels=deque(maxlen=100),vosk=None,vosk_prev='',vosk_count=0,vosk_origin=None)
+        return dict(stream=spotter.stream(),origin=None,history=deque(maxlen=90),chunks=[],silence=0,floor=100,resample=None,first=False,cut=0,vad=webrtcvad.Vad(3),quiet=0,last_probe=0,voice_blocks=deque(maxlen=32),levels=deque(maxlen=100),vosk=None,vosk_prev='',vosk_count=0,vosk_origin=None,echo=MicEcho(REFERENCE),progressive=False,tail_voice=False,prefix_blocks=0,prefix_bytes=0,overlap=False)
     def refresh():
         close_all();streams.clear();states.clear();names.clear();last_frames.clear()
         while not events.empty():
@@ -212,7 +239,7 @@ def listen(app):
         owner=None;deadline=0;generation+=1;pending=None
         for i,x in list(states.items()):
             if keep_detectors:
-                x.update(chunks=[],silence=0,first=False,cut=0)
+                x.update(chunks=[],silence=0,first=False,cut=0,progressive=False,tail_voice=False,prefix_blocks=0,prefix_bytes=0,overlap=False)
                 x['history'].clear();x['voice_blocks'].clear()
             else:states[i]=newstate()
         while not segments.empty():
@@ -233,16 +260,46 @@ def listen(app):
                     except queue.Full:pass
             except Exception:logging.exception('Détecteur de secours')
     def recognize():
+        prefix=None
         while not app.closed:
-            try:gen,name,raw,first,cut=segments.get(timeout=.2)
+            try:gen,name,raw,first,cut,final,overlap=segments.get(timeout=.2)
             except queue.Empty:continue
             if gen!=generation or seen_stop!=app.stop_serial or not app.on or (app.busy or app.speaking):continue
             try:
-                app.events.put(('audio_phase','transcribe'))
+                if final:app.events.put(('audio_phase','transcribe'))
                 large.processing=True
                 try:
-                    # Decode only the captured utterance, not the ten-minute buffer.
-                    text=large.transcribe(raw)
+                    if not final:
+                        try:
+                            part=large.transcribe(raw)
+                        except Exception:
+                            logging.exception('Transcription partielle : repli en fin de phrase')
+                            part=''
+                        prefix=(gen,raw,part,overlap)
+                        logging.info('Préfixe transcrit localement pendant la parole')
+                        continue
+                    if prefix is not None and prefix[0]==gen:
+                        _,previous,part,overlap=prefix
+                        prefix=None
+                        if part and raw.startswith(previous):
+                            try:
+                                if overlap:
+                                    remainder=raw[max(0,len(previous)-64000):]
+                                    tail=large.transcribe(remainder)
+                                    text=join_overlapping_text(part,tail)
+                                    if text is None:
+                                        logging.info('Recouvrement incertain : transcription intégrale')
+                                        text=large.transcribe(raw)
+                                else:
+                                    remainder=raw[len(previous):]
+                                    tail=large.transcribe(remainder) if remainder else ''
+                                    text=' '.join(x for x in (part,tail) if x)
+                            except Exception:
+                                text=large.transcribe(raw)
+                        else:text=large.transcribe(raw)
+                    else:
+                        prefix=None
+                        text=large.transcribe(raw)
                     if first=='fallback':
                         found,text=find_computer_wake(text)
                         if not found:logging.info('Réveil secours non confirmé par Large V3')
@@ -277,7 +334,7 @@ def listen(app):
             logging.warning('File audio saturée : segment non envoyé');return
         app.events.put(('audio_phase','transcribe'))
         pending=generation
-        segments.put_nowait((generation,name,raw,first,cut))
+        segments.put_nowait((generation,name,raw,first,cut,True,False))
     try:
         logging.info('KWS Sherpa-ONNX actif : Bonjour ordinateur')
         refresh();last_scan=time.monotonic()
@@ -319,11 +376,17 @@ def listen(app):
                 rearm();app.events.put(('audio_phase','idle'))
             if now-last_scan>45 and not occupied and owner is None and all(x['quiet']>=10 for x in states.values()) and not getattr(large,'processing',False):
                 refresh();last_scan=now
-            try:i,data,rate,t,name=events.get(timeout=.1)
+            try:i,data,rate,t,name,adc_start=events.get(timeout=.1)
             except queue.Empty:continue
             if i not in states:continue
             x=states[i]
             if rate!=16000:data,x['resample']=audioop.ratecv(data,2,1,rate,16000,x['resample'])
+            try:
+                if aec_enabled:data=x['echo'].process(data,adc_start)
+            except Exception:
+                if not x.get('echo_failed'):
+                    logging.exception('AEC indisponible sur %s ; signal brut conservé',name)
+                    x['echo_failed']=True
             rms=audioop.rms(data,2);voice=speech_block(x['vad'],data)
             x['levels'].append(rms)
             noise=float(np.percentile(x['levels'],20)) if len(x['levels'])>=20 else x['floor']
@@ -419,18 +482,32 @@ def listen(app):
                     continue
             if name!=owner:continue
             if pending==generation:continue
-            if not x['chunks'] and not loud:continue
-            if not x['chunks']:
+            if not x['chunks'] and not loud and not x['progressive']:continue
+            if not x['chunks'] and not x['progressive']:
                 x['chunks']=[pcm for ts,pcm in list(x['history'])[-5:-1]]
                 x['history'].clear()
             x['chunks'].append(data)
             if loud:deadline=now+(60 if app.dictating or app.selected else 15)
             x['silence']=0 if loud else x['silence']+1
+            if x['progressive'] and loud:x['tail_voice']=True
+            # Start after a short natural pause, or after 8 s of continuous
+            # speech. A forced boundary needs a two-second overlap and a
+            # reliable text match; otherwise decode the retained full clip.
+            natural=len(x['chunks'])>=60 and x['silence']==3
+            forced=len(x['chunks'])>=80 and x['silence']<3
+            if not x['progressive'] and (natural or forced) and not segments.full() and not getattr(large,'processing',False):
+                partial=b''.join(x['chunks']);x['overlap']=not natural
+                segments.put_nowait((generation,name,partial,x['first'],x['cut'],False,x['overlap']))
+                x['prefix_blocks']=len(x['chunks']);x['prefix_bytes']=len(partial);x['progressive']=True;x['tail_voice']=False
+                logging.info('Transcription anticipée : %.2fs (%s)',len(partial)/32000,'en pleine parole' if x['overlap'] else 'pause naturelle')
             if x['silence']>=7 or len(x['chunks'])>=300:
                 raw=b''.join(x['chunks']);first=x['first'];cut=x['cut']
-                if x['silence']>=7 and len(raw)>32000:raw=raw[:-min(16000,(x['silence']-2)*3200)]
+                progressive=x['progressive']
+                if progressive and not x['tail_voice'] and not x['overlap']:raw=raw[:x['prefix_bytes']]
+                elif x['silence']>=7 and len(raw)>32000:raw=raw[:-min(16000,(x['silence']-2)*3200)]
                 x['chunks']=[];x['silence']=0;x['first']=False;x['cut']=0;x['history'].clear()
-                if len(raw)>=14000:
+                x['progressive']=False;x['tail_voice']=False;x['prefix_blocks']=0;x['prefix_bytes']=0;x['overlap']=False
+                if progressive or len(raw)>=14000:
                     logging.info('Fin de segment : %.2fs audio, %s',len(raw)/32000,'silence vocal' if x['quiet']>=6 else 'limite')
                     app.events.put(('audio_phase','transcribe'))
                     submit(name,raw,first,cut)

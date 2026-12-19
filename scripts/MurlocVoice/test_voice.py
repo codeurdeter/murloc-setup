@@ -52,6 +52,42 @@ class VoiceTests(unittest.TestCase):
         self.assertEqual(listening_mics(names,{1:9.9,2:9.1,3:7.0},10),("Realtek","Jabra"))
         self.assertEqual(listening_mics(names,{1:9.9},10,False),())
         self.assertEqual(listening_mics(names,{},10),())
+    def test_echo_reference(self):
+        import numpy as np
+        from echo_cancel import PlaybackReference,MicEcho
+        ref=PlaybackReference()
+        signal=np.ones(1600,dtype=np.float32)*.1
+        ref.put(signal,16000,1.0)
+        self.assertIsNone(ref.get(0,1600))
+        self.assertEqual(len(ref.get(1,1600)),1600)
+        mic=MicEcho(ref,delay=0)
+        raw=np.full(1600,1000,dtype=np.int16).tobytes()
+        self.assertEqual(len(mic.process(raw,1)),len(raw))
+        self.assertEqual(mic.process(raw,10),raw)
+        ref.end(1.0)
+        self.assertIsNone(ref.get(2,1600))
+    def test_persistent_claude_protocol(self):
+        from engines import ClaudeProcess,claude_stream
+        script=(
+            "import json,sys\\n"
+            "for line in sys.stdin:\\n"
+            " o=json.loads(line); assert o['type']=='user'\\n"
+            " print(json.dumps({'type':'result','subtype':'success','session_id':'same','result':o['message']['content']}),flush=True)\\n"
+        ).replace("\\n","\n")
+        args=[sys.executable,"-u","-c",script]
+        live=ClaudeProcess(args)
+        try:
+            a,sid,_=claude_stream(args,b"one",5,None,live=live)
+            self.assertEqual((a,sid),("one","same"));live.sid=sid
+            b,sid,_=claude_stream(args,b"two",5,None,live=live)
+            self.assertEqual((b,sid),("two","same"))
+        finally:live.close()
+    def test_progressive_overlap(self):
+        from speech import join_overlapping_text
+        self.assertEqual(join_overlapping_text("Bonjour ordinateur explique le fonctionnement de Python.", "fonctionnement de Python et donne un exemple."), "Bonjour ordinateur explique le fonctionnement de Python et donne un exemple.")
+        self.assertEqual(join_overlapping_text("Explique le fonctionnement de Python et", "fonctionnement de Python et donne un exemple."), "Explique le fonctionnement de Python et donne un exemple.")
+        self.assertIsNone(join_overlapping_text("Explique le fonctionnement de Python", "Raconte une blague"))
+        self.assertIsNone(join_overlapping_text("Un seul mot", "mot différent"))
     def test_voice_activity(self):
         import webrtcvad
         from speech import speech_block
