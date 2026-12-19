@@ -25,7 +25,7 @@ class App:
         ttk.Button(row,text='Quotas',command=lambda:self.handle('quelle IA')).pack(side='left')
         ttk.Button(row,text='Nouveau chat',command=lambda:self.handle('nouvelle conversation')).pack(side='left')
         ttk.Button(row,text='Quitter',command=self.quit).pack(side='right')
-        ttk.Label(f,text='Réveil : Bonjour ordinateur · Whisper Large V3 Turbo').pack(anchor='w')
+        ttk.Label(f,text='Réveil : Bonjour ordinateur · Whisper Large V3').pack(anchor='w')
         self.log=tk.Text(f,height=15,wrap='word',state='disabled');self.log.pack(fill='both',expand=True,pady=8)
         self.entry=ttk.Entry(f);self.entry.pack(fill='x');self.entry.bind('<Return>',lambda e:self.typed())
         row=ttk.Frame(f);row.pack(fill='x')
@@ -96,7 +96,7 @@ class App:
             self.volume=max(0,min(100,self.volume+(-25 if lower else 25)))
             self.say('Volume vocal : '+str(self.volume)+' pour cent.');return
         if n in ('mode rapide','mode base','mode haute precision','haute precision','mode turbo','quel mode'):
-            self.say('Whisper Large V3 Turbo est actif.');return
+            self.say('Whisper Large V3 complet est actif.');return
         if n.startswith(('quel est l usage de ','usage de ','quota de ','quotas de ')):
             alias=n.split(' de ',1)[1]
             p=ALIASES.get(alias)

@@ -149,7 +149,7 @@ def listen(app):
         return KaldiRecognizer(vosk_model,16000,json.dumps(['bonjour ordinateur','bonjour l ordinateur','[unk]'],ensure_ascii=False))
 
     owner=None;deadline=0;generation=0;blocked=False
-    large=Whisper(LARGE,6)
+    large=Whisper(FULL,6)
     base=Whisper(BASE,2)
     fallback_jobs=queue.Queue(maxsize=1);fallback_hits=queue.Queue(maxsize=4)
     events=queue.Queue(maxsize=1200)
