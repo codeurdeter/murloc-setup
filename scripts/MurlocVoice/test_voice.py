@@ -192,6 +192,16 @@ class VoiceTests(unittest.TestCase):
         self.assertEqual(app.events.get_nowait(),("stop_all",1))
         self.assertTrue(stop_match("Stop ordinateur"))
         self.assertFalse(stop_match("Bonjour ordinateur"))
+    def test_router_unknown_quota(self):
+        from quotas import pick
+        c={'provider':'claude','model':'sonnet','id':'recent'}
+        values={'claude':{},'codex':{'short':98,'week':20},'agy':{'week':0}}
+        self.assertEqual(pick(c,values.get)['provider'],'codex')
+        self.assertIsNone(pick(c,lambda p:{}))
+        values['claude']={'short':65,'week':2}
+        choice=pick(c,values.get)
+        self.assertEqual((choice['provider'],choice['id']),('codex',None))
+        self.assertEqual(pick(dict(c,explicit=True),values.get)['provider'],'claude')
     def test_quota_parsing(self):
         from quotas import parse_claude,parse_codex,parse_agy,pick,low
         from router import quota_request

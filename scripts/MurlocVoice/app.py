@@ -3,7 +3,7 @@ import json, queue, threading, time, sys, os, tkinter as tk, logging
 from tkinter import ttk
 from router import route,context,DEFAULT
 from engines import ask,unlocked,TurnCancel,close_claude
-from quotas import refresh,pick,describe
+from quotas import refresh,pick_for_request,describe
 from speech import listen,speak,warm_voice
 from speech_lang import detect_language
 ROOT=Path(__file__).resolve().parent
@@ -113,9 +113,9 @@ class App:
         logging.info('Demande envoyée au routeur')
         def work():
             try:
-                chosen=pick(c)
+                chosen=pick_for_request(c)
                 turn.check()
-                if not chosen:raise RuntimeError('Aucune IA disponible : quotas sous le seuil ou reconnexion nécessaire.')
+                if not chosen:raise RuntimeError('Aucune IA avec quota vérifié suffisant. Vérifie les quotas ou demande explicitement un fournisseur.')
                 logging.info('Routeur : fournisseur=%s modele=%s reprise=%s',chosen['provider'],chosen.get('model'),bool(chosen.get('id')))
                 self.events.put(('turn_event',(turn,'provider',NAMES[chosen['provider']])))
                 self.events.put(('turn_event',(turn,'notice','Envoi à '+NAMES[chosen['provider']]+'.')))

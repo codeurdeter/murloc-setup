@@ -3,8 +3,8 @@ import json,re,subprocess,threading,queue,time,logging
 from concurrent.futures import ThreadPoolExecutor
 from engines import run,WORK,FLAGS,jsonlines
 PROVIDERS=('claude','codex','agy')
-CACHE={};LOCK=threading.Lock()
-TTL=180;MAX_AGE=600
+CACHE={};LOCK=threading.Lock();REFRESH_LOCK=threading.Lock()
+TTL=180;MAX_AGE=600;ERROR_TTL=30
 
 def remaining(v):return round(max(0,min(100,100-float(v))),1)
 
@@ -20,8 +20,15 @@ def parse_claude(raw):
         return out or {'error':'quota non exposé'}
     return {'error':'réponse de quota non reconnue'}
 
+def quota_cli(provider):
+    # Quota reads must not go through the global request broker.
+    try:
+        from gateway_common import native
+        return native(provider)
+    except (OSError,ValueError,KeyError,RuntimeError):return provider
+
 def claude_limits():
-    r=run(['claude','-p','/usage','--output-format','json','--no-session-persistence'],timeout=25)
+    r=run([quota_cli('claude'),'-p','/usage','--output-format','json','--no-session-persistence'],data=b'',timeout=25)
     if r.returncode:return {'error':'quota indisponible'}
     return parse_claude(r.stdout.decode('utf-8','replace'))
 
@@ -39,7 +46,7 @@ def parse_codex(r):
     return out or {'error':'quota non exposé'}
 
 def codex_limits():
-    p=subprocess.Popen(['codex','app-server','--listen','stdio://'],cwd=WORK,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,encoding='utf-8',creationflags=FLAGS)
+    p=subprocess.Popen([quota_cli('codex'),'app-server','--listen','stdio://'],cwd=WORK,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,encoding='utf-8',creationflags=FLAGS)
     q=queue.Queue()
     def read():
         for l in p.stdout:
@@ -74,7 +81,7 @@ def parse_agy(s):
     return out or {'error':'quota non exposé'}
 
 def agy_limits():
-    r=run(['agy','usage'],timeout=25)
+    r=run([quota_cli('agy'),'usage'],data=b'',timeout=25)
     if r.returncode:return {'error':'quota indisponible'}
     return parse_agy(r.stdout.decode('utf-8','replace'))
 
@@ -84,18 +91,28 @@ def get(p):
     except Exception:
         logging.warning('Lecture quota %s indisponible',p);q={'error':'quota indisponible'}
     with LOCK:CACHE[p]=(time.monotonic(),q)
+    logging.info('Quota %s : %s',p,q)
     return q
 
 def cached(p,max_age=MAX_AGE):
     with LOCK:t,q=CACHE.get(p,(0,{}))
     return dict(q) if time.monotonic()-t<=max_age else {}
 
+def known(q):
+    return not q.get('error') and any(k in q for k in ('short','week','short_disabled','week_disabled'))
+
 def refresh(providers=PROVIDERS,force=False):
     providers=list(providers)
-    missing=[p for p in providers if force or not cached(p,TTL)]
-    if missing:
-        with ThreadPoolExecutor(max_workers=3) as pool:list(pool.map(get,missing))
-    return {p:cached(p) for p in providers}
+    # A cold request and the warm-up thread share one refresh, not two.
+    with REFRESH_LOCK:
+        missing=[]
+        for p in providers:
+            q=cached(p,TTL)
+            if force or not q or (not known(q) and not cached(p,ERROR_TTL)):
+                missing.append(p)
+        if missing:
+            with ThreadPoolExecutor(max_workers=3) as pool:list(pool.map(get,missing))
+        return {p:cached(p) for p in providers}
 
 def low(q):return bool(q.get('unavailable')) or q.get('short',100)<10 or q.get('week',100)<5
 
@@ -103,10 +120,20 @@ def pick(c,lookup=cached):
     if c.get('explicit'):return c
     order=[c['provider']]+[p for p in PROVIDERS if p!=c['provider']]
     for p in order:
-        if low(lookup(p)):continue
+        q=lookup(p)
+        if low(q) or not known(q):continue
         if p==c['provider']:return c
         return dict(provider=p,model='sonnet' if p=='claude' else None,effort=None,id=None)
     return None
+
+def pick_for_request(c):
+    if c.get('explicit'):
+        logging.info('Routeur : fournisseur explicitement demandé=%s',c['provider'])
+        return c
+    quotas=refresh()
+    choice=pick(c,lambda p:quotas.get(p,{}))
+    logging.info('Décision quota : %s -> %s',quotas,choice['provider'] if choice else 'aucun fournisseur vérifié')
+    return choice
 
 def describe(p,q):
     name={'claude':'Claude Code','codex':'ChatGPT Codex','agy':'Google Gemini via AGY'}[p]
