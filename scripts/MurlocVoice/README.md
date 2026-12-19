@@ -1,74 +1,155 @@
 # Murloc Voice — Windows
 
-Projet actif : %USERPROFILE%\projects\MurlocVoice. Python 3.12, uv, Whisper.cpp 1.9.6 CPU x64, Piper SIWIS français. Pas de LLM local, ni de clé API supplémentaire. Les CLI Claude Code, Codex et Antigravity utilisent leurs comptes habituels.
+État actuel : 19 décembre 2026. Assistant vocal local pour Windows, installé dans
+%USERPROFILE%\projects\MurlocVoice. Cette copie contient les sources reproductibles,
+pas les comptes, historiques, modèles binaires ni enregistrements.
 
-## Installation
-PowerShell 7 : .\install.ps1 -Startup -Launch. Reprise des téléchargements .part, tailles vérifiées, dépendances épinglées. Relancer en cas de coupure. start.cmd lance une instance minimisée ; install-startup.ps1 installe le raccourci de connexion. Micro ON/OFF et Quitter dans la fenêtre. Le modèle Turbo (574041195 octets) a fini de télécharger le 19 décembre 2026.
+## Installation et mise à jour
 
-## Commandes
-- Hey Murloc + demande : envoi automatique après 600 ms de silence et transcription. Plus de confirmation générale.
-- Fin Murloc : marqueur retiré du texte ; nécessite encore la segmentation et la transcription, pas un mot de fin phonétique temps réel.
-- Hey Murloc, mode dictée : accumule des segments avec pauses ; fin Murloc envoie ; annule/en veille ou 60 s d'inactivité abandonnent le texte.
-- Hey Murloc seul : attend la demande sans parler par-dessus l'utilisateur. Reprise du dernier chat pendant 5 min, sinon Claude Sonnet neuf. Reprends la conversation force le dernier ID ; nouvelle conversation force un chat neuf.
-- Demande à Claude Opus en effort max de ..., demande à ChatGPT en effort max de ..., demande à Google modèle gemini-4-neon-high en effort high de ... : sélection explicite, nouveau chat. Sans prompt, attend la demande. Codex max -> xhigh. Modèles selon disponibilité.
-- Quelle IA utiliser, quotas, usage de Claude/ChatGPT/Gemini : statuts sans prompt. Claude quota inconnu ; Codex app-server account/rateLimits/read ; AGY usage. Choix automatique Claude -> Codex -> AGY, sauf reprise récente ; bascule si quota connu sous 10 % court ou 5 % semaine. Choix explicite prioritaire. Aucun renvoi automatique après erreur.
-- Parle plus fort / parle moins fort : gain logiciel +/-25 points, initialement 75 %, borné à 0–100 %. Large V3 Turbo seul pour le réveil et les demandes ; Base non utilisé par le service. Les anciens noms de modes affichent le mode unique.
+1. Installer uv, PowerShell 7 et les trois CLI Claude Code, Codex et Antigravity (agy).
+   Se connecter séparément à chaque CLI avec son compte habituel. Aucun nouveau
+   jeton API n'est nécessaire.
+2. Copier ce dossier dans %USERPROFILE%\projects\MurlocVoice.
+3. Depuis ce dossier : .\install.ps1 -Startup -Launch.
+   Le script installe Python 3.12, les dépendances épinglées, whisper.cpp CPU x64
+   v1.9.6, les modèles Base, Large V3, Turbo (comparaison), Sherpa, Vosk et Tom.
+   Les téléchargements interrompus sont conservés en .part et repris.
+   Les tailles attendues sont vérifiées ; relancer après une erreur réseau.
+4. start.cmd lance l'instance minimisée ; install-startup.ps1 crée le raccourci de
+   connexion. Quitter dans la fenêtre arrête l'assistant ; fermer la fenêtre la minimise.
+   Pour une mise à jour, quitter l'instance après la fin des tâches, puis relancer.
+   Micro ON/OFF désactive la capture et vide le tampon.
 
-## Audio
-Entrées WASAPI mono 16 kHz, RMS adaptatif, meilleur rapport signal/bruit, un micro propriétaire. Rescan toutes les 45 s au repos. Capture écartée pendant traitement/synthèse. Turbo détecte le mot de réveil (variantes Murlock, Mur loc, Merloc, Mureloc, Murlok) et transcrit dans la même passe. Segments de 45 s max. Pas d'enregistrement permanent. Piper génère un WAV temporaire, SAPI en secours.
-Réponse sur sortie WASAPI correspondant au micro : Realtek -> Realtek, Jabra -> Jabra, téléphone -> même appareil si Windows expose entrée ET sortie. Appariement par nom, sans changer la sortie système. Si ambigu/inconnu, affichage uniquement. Commandes tapées : sortie par défaut. Override audio-routes.json (ignoré) : {"Jabra Evolve":"Headset (Jabra Evolve 75 SE)"}. Inventaire : .venv\Scripts\python.exe -m sounddevice.
+## Utilisation
 
-## Performance
-Whisper localhost, 4 threads Base / 6 Turbo, AboveNormal. XMRig reste Idle et n'a pas été arrêté. Contexte audio adapté à la longueur + marge 2 s, best_of=1, Turbo préchargé après ouverture du micro. Mesures sur une phrase synthétique de ~3,7 s, minage actif : avant optimisation Base 10 s et Turbo 68,47 s chargement inclus ; après optimisation Base chargement 2,78 s puis transcription 0,88 s ; Turbo chargement 21,27 s puis transcription 9,03 s. Mesures ponctuelles, non garanties. Le mode rapide a été supprimé à la demande de l'utilisateur. Minage suspendu pour les essais suivants : Turbo 8,48 s puis 4,7–5,62 s lors de mesures ponctuelles sur phrases synthétiques. Ne pas comparer ces mesures comme un benchmark contrôlé. Claude utilise stream-json et les textes visibles sont lus par phrases au fil de la génération ; Piper préchargé produit son premier segment synthétique en environ 0,2 s. Codex et AGY restent en réponse complète. Le temps de réponse de Claude dépend de la connexion, du modèle et des outils utilisés. Le journal enregistre les durées STT, premier texte Claude et premier audio sans transcrire les demandes.
+- **Bonjour ordinateur, raconte-moi une blague.** Réveil silencieux, envoi automatique
+  après la fin de parole, sans confirmation générale.
+- Bonjour ordinateur seul : écoute la demande suivante sans réponse vocale de réveil.
+- Stop ordinateur : interrompt la voix, annule la demande et les événements associés,
+  remet en veille. Détecté également pendant la transcription et le travail de l'IA.
+  Les opérations déjà réalisées ne sont pas annulées rétroactivement ; une transcription
+  locale en cours peut terminer son calcul, mais son résultat doit être écarté.
+- Bonjour ordinateur pendant une réponse : ignoré, ne coupe rien.
+- Demande à Claude Opus en effort max de ... ; demande à ChatGPT en effort max de ... ;
+  demande à Google modèle gemini-... en effort high de ... : sélection locale, sans
+  passer par un LLM routeur. Claude max 2 est normalisé en max, Codex max en xhigh.
+  Le modèle/effort exact doit être accepté par la CLI installée.
+- Sélection sans demande : conserve le choix pour la prochaine phrase.
+- Nouvelle conversation : Claude Sonnet neuf. Reprends la conversation : dernier ID
+  natif enregistré. Une demande normale reprend la dernière session si elle a moins
+  de cinq minutes, sinon démarre une session Sonnet neuve.
+- Quels sont mes quotas ? / Combien de quota il reste à Claude ? / Quelle IA ? :
+  lecture locale des quotas, toutes les IA ou une seule. Le bouton Quotas fait pareil.
+- Parle plus fort / parle moins fort : volume de la synthèse +/-25 points, borné 0–100.
+- Mode dictée : accumulation de segments jusqu'à Fin Murloc, annule/en veille ou
+  expiration. Fin Murloc est retiré du texte : il nécessite encore segmentation et
+  transcription, ce n'est pas un déclencheur phonétique instantané. Le mode normal
+  ne nécessite aucun marqueur de fin.
+- Les états affichés distinguent veille, écoute active, transcription, réflexion,
+  lecture des quotas et réponse vocale.
 
-## Sécurité
-Envoi automatique en mode YOLO demandé : toute personne à portée du micro peut déclencher une IA si Windows est déverrouillé. Pas d'authentification du locuteur. Le prompt demande à la CLI une confirmation spécifique pour opérations destructives, irréversibles ou transfert privé ; ce n'est pas un contrôle technique. Nouveau lancement YOLO refusé si verrouillé. Réponse à une tâche déjà lancée possible selon audio Windows. Capot fermé sur secteur : verrouillé et éveillé ; batterie : hibernation. Ne pas contourner ces protections.
+## Architecture audio
 
-## Validation
-19 décembre 2026 : imports, compilation, tests unitaires routeur/marqueur/appairage, syntaxe install.ps1, Piper WAV français, reconnaissance Base et Turbo, capture Realtek 9600 octets sans overflow, ouverture silencieuse sortie Realtek : OK. Casque Jabra et téléphone testés par simulation de noms seulement (non exposés en WASAPI au moment du test). Tests physiques, session verrouillée, CLI distante et reprise native non validés. Installation vierge non rejouée. Tests : .venv\Scripts\python.exe -m unittest -v test_voice ; .venv\Scripts\python.exe smoke_local.py (ne consomme aucun quota). voice.log local contient diagnostics de démarrage, non versionné. Modèles, binaires, venv, workspace, last.json et configurations privées exclus de Git.
+- Toutes les entrées WASAPI disponibles (hors mixage stéréo) sont ouvertes. Chaque
+  entrée a son tampon circulaire de dix minutes en RAM et ses propres flux KWS.
+  Le tampon ne constitue pas un historique envoyé aux IA. Aucun audio persistant.
+- Sherpa-ONNX français quantifié (environ 3,3 M paramètres, un thread) et Vosk français
+  à grammaire restreinte écoutent les deux mots-clés. Whisper Base Q5 (deux threads)
+  sert de secours en veille, toutes les trois secondes au plus si de la parole est
+  détectée. Les demandes ne sont jamais transcrites avec Base.
+- Les deux détecteurs légers restent actifs pendant la réflexion et la synthèse ;
+  seul Stop ordinateur interrompt. Les transitions ne réinitialisent pas
+  systématiquement les flux de détection. Le rescan WASAPI peut brièvement suspendre
+  les flux ; la détection d'un périphérique ajouté peut être retardée.
+- Après réveil, capture sur le microphone gagnant. WebRTC VAD mode 3 et niveau
+  adaptatif au bruit de fond : fin après environ 700 ms sans parole, limite de 30 s
+  par segment. Réveil seul : retour en veille après 12–15 s sans demande ; dictée
+  et sélection explicite ont une fenêtre de 60 s. Une seule transcription à la fois.
+- Vosk transmet lorsque disponible le timestamp du début de la formule (marge
+  conservatrice 350 ms), plutôt qu'un pré-roll arbitraire de 3,5 s. Le secours
+  exige que Large V3 retrouve la formule pour écarter les mots précédents.
+- Whisper Large V3 Q5 complet : serveur local préchargé, huit threads, contexte
+  encodeur proportionnel à l'audio, best_of=1, CPU. Turbo est conservé sur disque,
+  pas de mode rapide accessible. Le texte de la demande est accompagné d'un
+  pré-prompt signalant la dictée locale et ses erreurs possibles.
+- Piper Tom français masculin, modèle préchargé et première synthèse silencieuse
+  au démarrage. Claude stream-json : lecture des phrases/clause initiale dès
+  disponibilité, pas de répétition volontaire du résultat final. Codex/AGY :
+  lecture du résultat complet. Arrêt de la lecture par blocs d'environ 50 ms
+  après détection du mot-clé.
+- Appairage sortie WASAPI par nom : Realtek vers haut-parleurs Realtek, Jabra vers
+  Jabra, téléphone/USB vers périphérique correspondant si entrée ET sortie sont
+  exposées par Windows. En cas d'ambiguïté, texte seulement, pas de fuite vers
+  une sortie arbitraire. Clavier : sortie Windows par défaut. Override local
+  audio-routes.json, par exemple {"Jabra Evolve":"Headset (Jabra Evolve 75 SE)"}.
+  Aucun changement de sortie Windows globale. Niveau micro Realtek réglé à 100 %
+  sur Murloc (30 dB) ; ce réglage système n'est pas imposé par l'installateur.
 
-### Correctif déclenchement
-Le filtre Base accepte les variantes phonétiques en début de phrase ; Turbo confirme toujours le réveil et transcrit la demande, y compris sans marqueur de fin. Silence de segmentation : 800 ms. Le journal indique les étapes de détection sans enregistrer le contenu des paroles. Six tests unitaires, dont la phrase sans Fin Murloc, validés.
+## Quotas et routeur
 
-### Correctif après essai réel
-Le filtre Base rejetait les tentatives avant Turbo. Il est supprimé du service : Turbo seul traite chaque segment localement et exige toujours un mot de réveil en début de phrase. Pré-enregistrement circulaire en RAM de 1 s, seuil RMS plus sensible, conservation des blocs en attente jusqu’à 12 s. Aucun texte n’est envoyé au CLI sans activation. Ce changement augmente la charge CPU si la pièce est bruyante. Aucun fichier audio conservé.
+Chaque compte est indépendant. Aucune lecture des jetons OAuth par Murloc Voice.
 
-### Capture continue silencieuse
-Le micro alimente un tampon circulaire RAM de 600 secondes par périphérique, y compris pendant une réponse. Le bouton Micro OFF vide le tampon. La segmentation audio et la reconnaissance Turbo ont des threads distincts : la capture ne s’arrête pas pendant une transcription. Aucun fichier audio persistant. Le réveil seul ne produit aucun son. Les segments de parole sont analysés localement pour détecter le mot de réveil ; rien n’est transmis à une IA distante avant activation. La parole captée pendant la lecture de la réponse n’est pas soumise au modèle, pour éviter l’auto-déclenchement. La file de reconnaissance est bornée et peut écarter des segments anciens si le calcul est durablement saturé. Un rescan périodique des périphériques peut brièvement interrompre la capture.
+- Claude : commande native claude -p /usage --output-format json
+  --no-session-persistence. Parse Current session / Current week (all models),
+  convertit pourcentage utilisé en pourcentage restant. Test du 19 décembre :
+  35 % court, 12 % semaine lors de la dernière lecture ; résultat local, zéro jeton d'inférence.
+- Codex : account/rateLimits/read via app-server JSON-RPC, bucket codex si présent ;
+  401 / token_revoked donne « reconnexion nécessaire ». Reconnecter avec codex login si nécessaire. Après le premier 401 observé, la lecture réelle a réussi : 80 % court, 20 % semaine.
+- AGY : agy usage, bucket Gemini Models uniquement. Fenêtre désactivée distincte
+  de 0 %. Au test : courte désactivée, semaine 0 %. Le bucket Claude and GPT models
+  d'AGY n'est pas le quota des CLI Claude Code/Codex indépendantes.
+- Rafraîchissement parallèle en arrière-plan environ toutes les trois minutes en
+  veille ; cache mémoire utilisable dix minutes. Consultation explicite force la
+  lecture fraîche. Pas de requête quota bloquante sur le chemin d'envoi normal.
+- Auto : fournisseur de la conversation récente ou Claude Sonnet par défaut ;
+  si quota court <10 %, semaine <5 % ou authentification révoquée connue, essayer
+  Claude/Codex/AGY restants. Une bascule commence une nouvelle session. Un quota
+  inconnu n'est pas interprété comme 0 % ; une sélection explicite reste prioritaire.
+  Si tous les fournisseurs sont connus comme indisponibles, erreur locale.
+  Pas de relance automatique d'une demande échouée pour éviter de répéter des actions.
+  Les valeurs peuvent devenir périmées entre deux actualisations.
 
-### Dictée imparfaite et modèle complet
-Le pré-prompt commun aux trois CLI précise que la demande vocale est une transcription locale potentiellement imparfaite. Corriger les erreurs évidentes selon le contexte, demander une clarification si une ambiguïté importante subsiste ; aucune autorisation extrapolée. Les messages saisis au clavier n’utilisent pas ce préfixe. Le modèle Large V3 Q5 complet est sélectionné lorsqu’un fichier final vérifié est disponible ; sinon Turbo reste utilisé. Expérimentation KWS français Sherpa-ONNX locale dans kws.py, non activée automatiquement : tests synthétiques positifs pour « Bonjour ordinateur », insuffisants pour « Murloc » seul. Le tampon circulaire de dix minutes reste en RAM, aucun historique audio disque, et aucun envoi de ce tampon aux CLI.
+## Performances et limites
 
-### Réveil dédié Bonjour ordinateur
-Sherpa-ONNX KWS français, une seule phrase configurée : « Bonjour ordinateur ». Traitement des blocs de 100 ms en continu sur un thread CPU ; Whisper n’intervient qu’après activation. Les timestamps du KWS et un historique court préservent la phrase suivante. Le réveil reste silencieux ; aucune phrase n’est envoyée avant activation. Le tampon audio RAM de 10 minutes est maintenu. Tests voix synthétique et tests unitaires ; validation de la voix réelle nécessaire.
+i5-8365U, 4 cœurs physiques, 8 processeurs logiques ; Intel UHD 620.
+Benchmark Large V3 Q5 sur deux extraits synthétiques identiques (1,51 s et 4,14 s) :
+4 threads 20,83 s cumulés ; 6 threads 17,48 s ; 8 threads 15,22 s.
+Huit threads conservés (~27 % de temps en moins vs quatre), mêmes transcriptions
+sur ces extraits, charge de fond non contrôlée. Dernier essai réel précédent :
+5,4 s d'audio -> 10 s de STT, 7,59 s jusqu'au premier texte Claude et 0,51 s
+jusqu'au premier son TTS. La latence varie fortement selon la charge et la demande.
+Le cache quota, la réduction du pré-roll et le démarrage anticipé du TTS réduisent
+du travail inutile ; le gain de bout en bout n'est pas encore mesuré.
+Ne pas lancer quatre instances de Whisper sur les quatre cœurs : contention et
+perte de contexte possibles. Pistes à benchmarker séparément : moteur INT8/OpenVINO
+ou Vulkan compatible Intel UHD 620 ; transcription progressive sur frontières
+de parole. Pas d'accélération GPU ni de streaming Whisper actuellement validés.
+Pas d'annulation d'écho acoustique : les haut-parleurs peuvent déclencher un mot
+de contrôle. Si bruit constant, le VAD peut encore se tromper.
 
-### Réduction de latence et sensibilité
-Retour à Large V3 Turbo pour les demandes (le modèle complet reste installé), contexte audio plus court, silence de fin 600 ms, une seule transcription de la demande après le mot de réveil. Sherpa-ONNX : variantes proches de « Bonjour ordinateur », seuil 0,14 et score 2,0 ; le mot seul n’est pas un déclencheur. Répéter le réveil avant envoi invalide les segments précédents. Les mesures de contexte sur V3 donnaient 4,89 s au lieu de 11,48 s pour un extrait de 1,5 s, mais les conditions n’étaient pas parfaitement contrôlées. Validation réelle de la sensibilité encore nécessaire.
+## Sécurité, état et validation
 
-### Fin de parole robuste
-Le niveau RMS seul pouvait garder la capture active 30 secondes dans le bruit ambiant, notamment après augmentation du gain Windows. WebRTC VAD (mode 3) remplace le seuil RMS pour distinguer la parole du bruit et clôturer après 700 ms sans parole. Le KWS continue à recevoir tous les blocs audio tant que le service n’est pas occupé, sans filtre VAD préalable. Transcription unique du segment depuis le réveil, puis retrait de la formule. Capture RAM 10 min indépendante ; aucun envoi de cet historique. Limite de sécurité de 30 s par segment maintenue. Aucun signal sonore de réveil. Validation sur voix réelle à confirmer.
+L'utilisateur demande l'envoi automatique en mode YOLO. N'importe quelle voix à
+portée peut activer l'assistant : aucune authentification du locuteur. Le pré-prompt
+demande une confirmation pour actions destructives/irréversibles ou transfert privé ;
+ce n'est pas un contrôle technique. Nouveau lancement YOLO refusé si Windows est
+verrouillé ; une réponse déjà lancée peut être audible, selon la session/audio.
+Les tâches externes déjà lancées ou opérations effectuées ne sont pas toutes
+annulables par la terminaison du CLI. Stop ordinateur tue le processus CLI suivi
+et tente de terminer ses descendants Windows ; aucun autre processus arbitraire.
+Aucun audio n'est envoyé aux CLI : seulement la demande transcrite après réveil.
 
-### Détection de secours
-Mesure réelle Realtek : 56 blocs classés parole sur 60 et aucun réveil Sherpa, sans saturation. Un Whisper Base local à deux threads vérifie désormais en parallèle les fenêtres de parole de 3,2 s uniquement pour la formule explicite « Bonjour ordinateur ». Il ne transcrit pas les demandes envoyées : Turbo doit confirmer la formule dans le segment du secours et retire tout ce qui la précède. Sherpa reste le chemin principal. Aucun son ni texte n’est transmis à distance avant le réveil. Charge CPU supplémentaire et faux négatifs possibles ; voix réelle à valider.
+Validation : tests unitaires routeur, quotas, appairage, marqueurs, stop, VAD,
+stream Claude, pré-prompt et première clause ; compilation Python et syntaxe
+PowerShell. Synthèse Tom locale vérifiée. Plusieurs demandes Claude réelles
+ont réussi avant la dernière mise à jour. L'utilisateur a confirmé que la triple
+détection fonctionne bien. Le routage casque/téléphone, réponse verrouillée,
+reprise distante Codex/AGY, dictée longue et interruption de tous les CLI restent
+à confirmer en utilisation réelle. Installation vierge non rejouée.
+Dernière lecture réelle : Claude 35 % / 12 %, Codex 80 % / 20 %, Gemini AGY court désactivé / semaine 0 %. Quotas variables ; ces valeurs ne sont pas des constantes.
 
-### États et troisième détecteur de réveil
-L’interface affiche la capture, la transcription, la réflexion distante et la lecture vocale séparément. Vosk français léger (vosk-model-small-fr-0.22) est optionnel : reconnaissance continue locale avec grammaire limitée à « Bonjour ordinateur », variante avec article et [unk]. Une détection Vosk passe par la même validation Turbo que le secours Base. Installer via uv pip install vosk==0.3.45 et décompresser https://alphacephei.com/vosk/models/vosk-model-small-fr-0.22.zip dans models/. Pas de modèle Vosk chargé si absent. Aucun texte de veille transmis aux CLI. La charge CPU et la fiabilité des trois voies sur voix réelle restent à mesurer.
-
-Test synthétique Vosk : deux phrases contenant le réveil reconnues, deux témoins non déclenchés. 0,438 s de CPU cumulé pour 2,71 s audio, soit environ 2 % des 8 processeurs logiques à débit réel pour cette mesure isolée. Avec Vosk, le secours Base est espacé de 3 s. Les erreurs Vosk désactivent cette voie sans interrompre les autres. Le gain total et les faux déclenchements en environnement réel ne sont pas encore mesurés.
-
-### Essai Large V3 complet
-Le modèle de transcription est désormais Large V3 Q5 complet, 6 threads CPU, contexte audio court conservé. Les trois détecteurs de réveil et le VAD ne changent pas. Le modèle Turbo reste disponible sur disque pour comparaison. Ne pas lancer deux transcriptions lourdes simultanément sur les quatre cœurs physiques sans benchmark : la contention peut augmenter la latence.
-
-### Fin de parole adaptative
-Le VAD est complété après réveil par un seuil de niveau relatif au 20e percentile des dix dernières secondes, plafonné pour ne pas écarter systématiquement les voix faibles. Les détecteurs de réveil reçoivent toujours le signal brut. Une seule demande est transcrite à la fois ; le tampon continue pendant la transcription mais les segments parasites ne sont pas mis en file. Sans demande après le réveil, retour en veille après 12–15 s. Le comportement en environnement réel reste à valider.
-
-### Interrompre la lecture
-Dire « Bonjour ordinateur » pendant la réponse arrête la lecture et vide les phrases en attente ; Sherpa et Vosk restent actifs durant la lecture, sans lancer Base en parallèle. Le lecteur vérifie l’annulation par blocs de 50 ms, hors temps de détection et latence du périphérique. La demande suivante est capturée immédiatement ; si le CLI précédent travaille encore, elle attend sa fin, sans annuler une opération potentiellement en cours. Aucun signal vocal de réveil. Pas d’annulation d’écho acoustique : risque de faux réveil si les haut-parleurs prononcent le mot-clé. Test unitaire du signal d’arrêt, validation physique à réaliser.
-
-### Commandes de réveil et arrêt
-Large V3 complet utilise maintenant huit threads. « Bonjour ordinateur » déclenche uniquement en veille ; il est ignoré pendant une réponse. « Stop ordinateur » arrête la lecture, invalide les segments audio et les événements de la demande, et demande la terminaison du processus CLI et de ses descendants Windows. Sherpa et Vosk restent actifs durant le calcul distant et la lecture. Les opérations déjà réalisées ne sont pas annulées rétroactivement. Le contrôle de fin de parole adaptatif reste actif.
-
-### Surveillance multi-micro
-Chaque entrée WASAPI disponible (hors mixage stéréo) dispose de ses propres flux Sherpa et Vosk. Ils reçoivent les blocs pendant le calcul distant, la transcription et la lecture. Les transitions de la demande ne réinitialisent plus ces décodeurs. « Bonjour ordinateur » reste sans effet lorsqu’une demande est occupée ; « Stop ordinateur » peut agir depuis tout micro actif. Le secours Base reste réservé à la veille. Le rescan des périphériques peut brièvement interrompre les flux ; un micro débranché ne peut pas être écouté.
-
-Benchmark Large V3 Q5, 2 extraits synthétiques identiques de 1,51 et 4,14 s : 4 threads 20,83 s cumulés ; 6 threads 17,48 s ; 8 threads 15,22 s. Huit threads conservés, meilleur résultat observé, sous charge ambiante non contrôlée. Les trois configurations ont donné les mêmes transcriptions sur ces extraits.
+Tests : .venv\Scripts\python.exe -m unittest -v test_voice (13 tests). Le diagnostic smoke_local.py effectue des transcriptions synthétiques sans IA distante.
+Journal voice.log : étapes, timings, erreurs et périphériques, pas de dictée brute.
+La fenêtre peut afficher les échanges ; last.json stocke le dernier ID natif et la
+date. Modèles, binaires, environnement Python, workspace, last.json, journaux et
+audio-routes.json sont exclus du dépôt. Ne pas versionner de données privées.

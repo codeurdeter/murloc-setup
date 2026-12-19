@@ -21,7 +21,7 @@ MODELS=ROOT/'models'
 BASE=MODELS/'ggml-base-q5_1.bin'
 LARGE=MODELS/'ggml-large-v3-turbo-q5_0.bin'
 FULL=MODELS/'ggml-large-v3-q5_0.bin'
-VOICE=MODELS/'fr_FR-siwis-medium.onnx'
+VOICE=MODELS/'fr_FR-tom-medium.onnx'
 FLAGS=0x08000000
 class Whisper:
     def __init__(self,model,threads):
@@ -150,7 +150,9 @@ def listen(app):
     def vosk_stream():
         if vosk_model is None:return None
         from vosk import KaldiRecognizer
-        return KaldiRecognizer(vosk_model,16000,json.dumps(['bonjour ordinateur','bonjour l ordinateur','stop ordinateur','stop l ordinateur','[unk]'],ensure_ascii=False))
+        rec=KaldiRecognizer(vosk_model,16000,json.dumps(['bonjour ordinateur','bonjour l ordinateur','stop ordinateur','stop l ordinateur','[unk]'],ensure_ascii=False))
+        rec.SetWords(True);rec.SetPartialWords(True)
+        return rec
 
     owner=None;deadline=0;generation=0;blocked=False;pending=None
     completed=queue.Queue();seen_stop=app.stop_serial
@@ -184,7 +186,7 @@ def listen(app):
             try:stream.close()
             except Exception:pass
     def newstate():
-        return dict(stream=spotter.stream(),origin=None,history=deque(maxlen=90),chunks=[],silence=0,floor=100,resample=None,first=False,cut=0,vad=webrtcvad.Vad(3),quiet=0,last_probe=0,voice_blocks=deque(maxlen=32),levels=deque(maxlen=100),vosk=None,vosk_prev='',vosk_count=0)
+        return dict(stream=spotter.stream(),origin=None,history=deque(maxlen=90),chunks=[],silence=0,floor=100,resample=None,first=False,cut=0,vad=webrtcvad.Vad(3),quiet=0,last_probe=0,voice_blocks=deque(maxlen=32),levels=deque(maxlen=100),vosk=None,vosk_prev='',vosk_count=0,vosk_origin=None)
     def refresh():
         close_all();streams.clear();states.clear();names.clear()
         while not events.empty():
@@ -246,9 +248,12 @@ def listen(app):
                     app.stop_everything();continue
                 if text.strip():
                     logging.info('Demande reconnue après KWS')
-                    app.events.put(('heard',text))
-                    completed.put((gen,True))
-                    time.sleep(.2)
+                    # Wait for the UI to distinguish a local command (model
+                    # selection, dictation) from a submitted remote request.
+                    ack=threading.Event()
+                    app.events.put(('heard',(text,ack)))
+                    ack.wait(2)
+                    completed.put((gen,app.busy or app.speaking))
                 else:
                     logging.info('Réveil seul : écoute silencieuse')
                     app.events.put(('audio_phase','capture'))
@@ -280,7 +285,7 @@ def listen(app):
                 try:done_gen,was_sent=completed.get_nowait()
                 except queue.Empty:break
                 if done_gen==generation and not was_sent:
-                    pending=None;deadline=now+12
+                    pending=None;deadline=now+(60 if app.dictating or app.selected else 12)
             if not app.on:
                 for ring in rings.values():ring.clear()
             if seen_stop!=app.stop_serial:
@@ -321,10 +326,12 @@ def listen(app):
                     app.stop_everything();seen_stop=app.stop_serial;rearm();continue
                 if vosk_model is not None:
                     try:
-                        if x['vosk'] is None:x['vosk']=vosk_stream()
+                        if x['vosk'] is None:
+                            x['vosk']=vosk_stream();x['vosk_origin']=t-len(data)/32000
                         rec=x['vosk']
                         final=rec.AcceptWaveform(data)
-                        txt=json.loads(rec.Result() if final else rec.PartialResult()).get('text' if final else 'partial','')
+                        decoded=json.loads(rec.Result() if final else rec.PartialResult())
+                        txt=decoded.get('text' if final else 'partial','')
                         if stop_match(txt):
                             app.stop_everything();seen_stop=app.stop_serial;rearm();continue
                         matched,_=find_computer_wake(txt)
@@ -333,9 +340,15 @@ def listen(app):
                             if final or x['vosk_count']>=2:
                                 # Route through the conservative fallback path:
                                 # the full transcription must confirm the phrase.
-                                try:fallback_hits.put_nowait((generation,name,t-3.5,t))
+                                start=t-3.5
+                                words=decoded.get('result' if final else 'partial_result',[])
+                                first_word=next((w for w in words if w.get('word')=='bonjour'),None)
+                                if first_word and x['vosk_origin'] is not None:
+                                    estimate=x['vosk_origin']+float(first_word['start'])-.35
+                                    if t-3.5<=estimate<t-.5:start=estimate
+                                try:fallback_hits.put_nowait((generation,name,start,t))
                                 except queue.Full:pass
-                                x['vosk']=vosk_stream();x['vosk_count']=0
+                                x['vosk']=vosk_stream();x['vosk_origin']=t;x['vosk_count']=0
                                 logging.info('Vosk : candidat Bonjour ordinateur')
                         else:x['vosk_count']=0
                         x['vosk_prev']=txt
@@ -395,7 +408,7 @@ def listen(app):
                 x['chunks']=[pcm for ts,pcm in list(x['history'])[-5:-1]]
                 x['history'].clear()
             x['chunks'].append(data)
-            if loud:deadline=now+15
+            if loud:deadline=now+(60 if app.dictating or app.selected else 15)
             x['silence']=0 if loud else x['silence']+1
             if x['silence']>=7 or len(x['chunks'])>=300:
                 raw=b''.join(x['chunks']);first=x['first'];cut=x['cut']
@@ -405,7 +418,7 @@ def listen(app):
                     logging.info('Fin de segment : %.2fs audio, %s',len(raw)/32000,'silence vocal' if x['quiet']>=6 else 'limite')
                     app.events.put(('audio_phase','transcribe'))
                     submit(name,raw,first,cut)
-                deadline=now+15
+                deadline=now+(60 if app.dictating or app.selected else 15)
     except Exception as e:app.events.put(('error','Micro/KWS : '+str(e)));logging.exception('Échec capture KWS')
     finally:
         close_all();large.close();base.close()

@@ -3,7 +3,7 @@ import json, queue, threading, time, sys, tkinter as tk, logging
 from tkinter import ttk
 from router import route,context,DEFAULT
 from engines import ask,unlocked,TurnCancel
-from quotas import get,pick,describe
+from quotas import refresh,pick,describe
 from speech import listen,speak,warm_voice
 ROOT=Path(__file__).resolve().parent
 logging.basicConfig(filename=ROOT/'voice.log',level=logging.INFO,format='%(asctime)s %(levelname)s %(message)s',encoding='utf-8')
@@ -33,6 +33,7 @@ class App:
             ttk.Button(row,text=label,command=cmd).pack(side='left',padx=3)
         threading.Thread(target=self.voice,daemon=True).start()
         threading.Thread(target=listen,args=(self,),daemon=True).start()
+        threading.Thread(target=self.quota_worker,daemon=True).start()
         self.root.after(100,self.tick)
         if '--minimized' in sys.argv:self.root.iconify()
     def quit(self):self.closed=True;self.root.destroy()
@@ -54,7 +55,9 @@ class App:
             threading.Thread(target=turn.cancel,daemon=True).start()
         self.events.put(('stop_all',self.stop_serial))
     def voice(self):
-        try:warm_voice()
+        try:
+            voice=warm_voice()
+            for _ in voice.synthesize('Bonjour.'):pass
         except Exception:logging.warning('Préchargement Piper indisponible')
         while not self.closed:
             s,source,volume=self.tts.get();self.speaking=True
@@ -63,8 +66,21 @@ class App:
             finally:
                 self.speaking=not self.tts.empty()
                 if not self.speaking:self.events.put(('playback_done',None))
+    def quota_worker(self):
+        # Warm the quota cache off the request path; never block voice inference.
+        while not self.closed:
+            if not self.busy and not self.speaking and not self.awake:
+                try:refresh()
+                except Exception:logging.warning('Actualisation des quotas indisponible')
+            for _ in range(60):
+                if self.closed:return
+                time.sleep(3)
     def async_status(self,p=None):
-        def work():self.events.put(('say',' '.join(describe(x,get(x)) for x in ([p] if p else NAMES))))
+        serial=self.stop_serial
+        self.state.set('Lecture des quotas…')
+        def work():
+            result=refresh([p] if p else NAMES,force=True)
+            if serial==self.stop_serial:self.events.put(('quota_status',(serial,' '.join(describe(x,q) for x,q in result.items()))))
         threading.Thread(target=work,daemon=True).start()
     def prepare(self,c,text):
         if not text.strip():
@@ -81,7 +97,7 @@ class App:
             try:
                 chosen=pick(c)
                 turn.check()
-                if not chosen:raise RuntimeError('Tous les quotas connus sont sous le seuil.')
+                if not chosen:raise RuntimeError('Aucune IA disponible : quotas sous le seuil ou reconnexion nécessaire.')
                 self.events.put(('turn_event',(turn,'notice','Envoi à '+NAMES[chosen['provider']]+'.')))
                 answer,sid,streamed=ask(chosen,text,on_text=lambda chunk:self.events.put(('turn_event',(turn,'speech_chunk',(chunk,source,volume)))) if not turn.event.is_set() else None,voice_input=source is not None,cancel=turn)
                 self.events.put(('turn_event',(turn,'answer',(chosen,answer,sid,streamed,source,volume))))
@@ -108,10 +124,9 @@ class App:
             self.say('Volume vocal : '+str(self.volume)+' pour cent.');return
         if n in ('mode rapide','mode base','mode haute precision','haute precision','mode turbo','quel mode'):
             self.say('Whisper Large V3 complet est actif.');return
-        if n.startswith(('quel est l usage de ','usage de ','quota de ','quotas de ')):
-            alias=n.split(' de ',1)[1]
-            p=ALIASES.get(alias)
-            if p:self.async_status(p);return
+        from router import quota_request
+        requested,provider=quota_request(s)
+        if requested:self.async_status(provider);return
         r=route(s);k=r['kind']
         if k=='status':self.async_status();return
         if k=='help':
@@ -149,16 +164,22 @@ class App:
             elif k=='audio_phase':
                 if self.on and not self.busy and not self.speaking:
                     self.audio_phase=v
-                    if v=='idle':self.awake=0;self.selected=None
+                    if v=='idle':self.awake=0;self.selected=None;self.dictating=False;self.parts=[]
                     labels={'capture':'Écoute active : parle maintenant','transcribe':'Transcription en cours…','idle':'En attente de Bonjour ordinateur'}
                     self.state.set(labels.get(v,v))
             elif k=='heard':
-                if self.on:
-                    self.awake=time.monotonic()+60;self.audio_phase='capture';self.state.set('Écoute active : parle maintenant')
-                    if not self.busy and not self.interrupted:self.handle(v)
+                text,ack=v
+                try:
+                    if self.on and not self.busy and not self.interrupted:
+                        self.awake=time.monotonic()+60;self.audio_phase='capture';self.state.set('Écoute active : parle maintenant')
+                        self.handle(text)
+                finally:ack.set()
             elif k=='ready':
                 if self.on and not self.awake and not self.busy and not self.speaking:self.state.set('En attente de Bonjour ordinateur')
                 logging.info(v)
+            elif k=='quota_status':
+                serial,text=v
+                if serial==self.stop_serial and not self.busy:self.say(text)
             elif k=='say':self.say(v)
             elif k=='notice':self.write(v)
             elif k=='speech_chunk':

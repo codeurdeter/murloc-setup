@@ -30,6 +30,7 @@ if(-not (Get-ChildItem whisper -Recurse -Filter whisper-server.exe)){
 $hf='https://huggingface.co/ggerganov/whisper.cpp/resolve/main/'
 Fetch ($hf+'ggml-base-q5_1.bin') 'models\ggml-base-q5_1.bin' 59707625
 Fetch ($hf+'ggml-large-v3-turbo-q5_0.bin') 'models\ggml-large-v3-turbo-q5_0.bin' 574041195
+Fetch ($hf+'ggml-large-v3-q5_0.bin') 'models\ggml-large-v3-q5_0.bin' 1081140203
 $kws='https://huggingface.co/jguerrisi/sherpa-onnx-kws-zipformer-fr-3M-2026-08-08/resolve/main/'
 New-Item -ItemType Directory -Force models\kws-fr | Out-Null
 Fetch ($kws+'encoder-epoch-20-avg-2-chunk-16-left-64.int8.onnx') 'models\kws-fr\encoder-epoch-20-avg-2-chunk-16-left-64.int8.onnx' 4609401
@@ -41,9 +42,9 @@ if(-not (Test-Path 'models\vosk-model-small-fr-0.22\am\final.mdl')){
     Fetch 'https://alphacephei.com/vosk/models/vosk-model-small-fr-0.22.zip' 'downloads\vosk-model-small-fr-0.22.zip' 42233323
     Expand-Archive -LiteralPath 'downloads\vosk-model-small-fr-0.22.zip' -DestinationPath models -Force
 }
-$voice='https://huggingface.co/rhasspy/piper-voices/resolve/main/fr/fr_FR/siwis/medium/'
-Fetch ($voice+'fr_FR-siwis-medium.onnx') 'models\fr_FR-siwis-medium.onnx' 63221984
-Fetch ($voice+'fr_FR-siwis-medium.onnx.json') 'models\fr_FR-siwis-medium.onnx.json' 6369
+$voice='https://huggingface.co/rhasspy/piper-voices/resolve/main/fr/fr_FR/tom/medium/'
+Fetch ($voice+'fr_FR-tom-medium.onnx') 'models\fr_FR-tom-medium.onnx' 63511038
+Fetch ($voice+'fr_FR-tom-medium.onnx.json') 'models\fr_FR-tom-medium.onnx.json' 4959
 & .\.venv\Scripts\python.exe -m unittest -v test_voice; Check-Native
 if($Startup){& .\install-startup.ps1}
 if($Launch){& .\start.cmd}

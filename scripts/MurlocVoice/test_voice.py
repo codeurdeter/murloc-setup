@@ -40,6 +40,12 @@ class VoiceTests(unittest.TestCase):
         parser.add("Voici la suite.")
         parser.flush()
         self.assertEqual(chunks,["Bonjour, voici une réponse.","Voici la suite."])
+    def test_stream_first_clause(self):
+        chunks=[]
+        parser=SpokenChunks(chunks.append)
+        parser.add("Voici une explication assez détaillée pour que tu comprennes le fonctionnement, puis nous pouvons examiner les différentes conséquences pratiques sans attendre la fin de cette phrase")
+        self.assertTrue(chunks)
+        self.assertTrue(chunks[0].endswith(","))
     def test_voice_activity(self):
         import webrtcvad
         from speech import speech_block
@@ -58,6 +64,21 @@ class VoiceTests(unittest.TestCase):
         self.assertEqual(app.events.get_nowait(),("stop_all",1))
         self.assertTrue(stop_match("Stop ordinateur"))
         self.assertFalse(stop_match("Bonjour ordinateur"))
+    def test_quota_parsing(self):
+        from quotas import parse_claude,parse_codex,parse_agy,pick,low
+        from router import quota_request
+        raw=json.dumps({"type":"result","result":"Current session: 63% used\\nCurrent week (all models): 88% used"}).replace("\\\\n","\\n")
+        self.assertEqual(parse_claude(raw),{"short":37.0,"week":12.0})
+        self.assertTrue(parse_codex({"error":{"message":"401 token_revoked"}})["unavailable"])
+        self.assertEqual(parse_codex({"result":{"rateLimitsByLimitId":{"codex":{"primary":{"usedPercent":90,"windowDurationMins":300},"secondary":{"usedPercent":95,"windowDurationMins":10080}}}}}),{"short":10.0,"week":5.0})
+        self.assertEqual(parse_agy("Gemini Models\\tWeekly Limit Remaining\\t0%\\nGemini Models\\tFive Hour Limit Remaining\\tdisabled\\nClaude and GPT models\\tWeekly Limit Remaining\\t50%".replace("\\t","\t").replace("\\n","\n")),{"week":0,"short_disabled":True})
+        self.assertFalse(low({"short":10,"week":5}))
+        c={"provider":"claude","model":"sonnet","id":"previous"}
+        self.assertEqual(pick(c,lambda p:{"claude":{"short":9},"codex":{"unavailable":True},"agy":{"week":50}}[p])["provider"],"agy")
+        self.assertIsNone(pick(c,lambda p:{"week":0}))
+        self.assertEqual(pick(dict(c,explicit=True),lambda p:{"week":0})["provider"],"claude")
+        self.assertEqual(quota_request("Quels sont mes quotas ?"),(True,None))
+        self.assertEqual(quota_request("Combien de quota il reste à Claude ?"),(True,"claude"))
     def test_computer_wake(self):
         from router import split_computer_wake
         self.assertEqual(split_computer_wake("Bonjour ordinateur, fais-moi une blague."),(True,"fais-moi une blague."))

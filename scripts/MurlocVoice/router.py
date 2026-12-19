@@ -60,6 +60,15 @@ def strip_end(s):
     return END_RAW.sub('',s).rstrip(' ,.!?:;-') if END_RAW.search(s) else s.strip()
 
 EFFORT={'low':'low','bas':'low','faible':'low','medium':'medium','moyen':'medium','normal':None,'par defaut':None,'defaut':None,'high':'high','haut':'high','eleve':'high','xhigh':'xhigh','tres eleve':'xhigh','max':'max','maximum':'max','maximal':'max','max 2':'max','maximum 2':'max','max deux':'max'}
+def quota_request(s):
+    n=norm(s)
+    words=set(n.split())
+    requested=bool(words & {'quota','quotas','usage'}) and (
+        n in ('quota','quotas','usage') or n.startswith(('quel','combien','donne','dis','affiche','montre','verifie','quota','usage','mes quotas','les quotas','j ai combien','il me reste')))
+    if not requested:return False,None
+    for alias in sorted(ALIASES,key=len,reverse=True):
+        if re.search(r'\b'+re.escape(alias)+r'\b',n):return True,ALIASES[alias]
+    return True,None
 def route(s):
     n=norm(s)
     groups={

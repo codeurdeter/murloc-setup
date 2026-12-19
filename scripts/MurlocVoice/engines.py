@@ -113,6 +113,14 @@ class SpokenChunks:
             match=re.search(r'[.!?…](?=\s)|\n\n',self.buffer)
             if match:
                 end=match.end()
+            elif not self.spoken and len(self.buffer)>=120:
+                # Start speaking at a natural clause boundary if possible;
+                # a long first sentence need not delay the whole response.
+                boundary=max(self.buffer.rfind(', ',65,120),self.buffer.rfind('; ',65,120),self.buffer.rfind(': ',65,120))
+                if boundary>=65:end=boundary+1
+                elif len(self.buffer)>=160:end=self.buffer.rfind(' ',80,145)
+                else:break
+                if end<=0:break
             elif len(self.buffer)>=200:
                 end=self.buffer.rfind(' ',0,180)
                 if end<=0:break
