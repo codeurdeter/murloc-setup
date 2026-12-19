@@ -40,6 +40,15 @@ class VoiceTests(unittest.TestCase):
         parser.add("Voici la suite.")
         parser.flush()
         self.assertEqual(chunks,["Bonjour, voici une réponse.","Voici la suite."])
+    def test_voice_context(self):
+        for provider in ("claude","codex","agy"):
+            args,data,_=build({"provider":provider},"une blague")
+            text=data.decode() if data else args[-1]
+            self.assertIn("transcription automatique",text)
+            self.assertIn("une blague",text)
+            args,data,_=build({"provider":provider},"une blague",voice_input=False)
+            text=data.decode() if data else args[-1]
+            self.assertNotIn("transcription automatique",text)
     def test_claude_protocol(self):
         events=[
             {"type":"stream_event","event":{"type":"message_start"}},

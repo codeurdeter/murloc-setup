@@ -19,6 +19,7 @@ def wake_debug(text,raw):
 MODELS=ROOT/'models'
 BASE=MODELS/'ggml-base-q5_1.bin'
 LARGE=MODELS/'ggml-large-v3-turbo-q5_0.bin'
+FULL=MODELS/'ggml-large-v3-q5_0.bin'
 VOICE=MODELS/'fr_FR-siwis-medium.onnx'
 FLAGS=0x08000000
 class Whisper:
@@ -121,21 +122,29 @@ def speak(text,source=None,volume=75):
             play(raw,rate,src_channels,out)
 
 def listen(app):
-    """WASAPI capture: one stream per real active endpoint; single owner per dialogue."""
+    """Continuous RAM capture, independent of the slower recognition worker."""
     from router import strip_wake,wake_match
-    import re, collections
-    large=Whisper(LARGE,6)
-    events=queue.Queue(maxsize=600); streams={}; states={}; owner=None; owner_until=0
-    # Prefer WASAPI to avoid duplicate MME/DirectSound/WDM representations.
+    from collections import deque
+    large=Whisper(FULL if FULL.exists() else LARGE,6)
+    events=queue.Queue(maxsize=1200)
+    segments=queue.Queue(maxsize=16)
+    streams={};states={};rings={};names={}
+    # 600 s per microphone, rolling RAM only. Audio during TTS/remote requests
+    # stays in the rolling buffer but is never scheduled for recognition.
     def endpoints():
         apis=sd.query_hostapis()
-        devices=sd.query_devices()
-        return {i:d for i,d in enumerate(devices) if d['max_input_channels']>0 and 'WASAPI' in apis[d['hostapi']]['name'] and 'stereo mix' not in d['name'].lower()}
+        return {i:d for i,d in enumerate(sd.query_devices()) if d['max_input_channels']>0 and 'WASAPI' in apis[d['hostapi']]['name'] and 'stereo mix' not in d['name'].lower()}
     def open_stream(i,d):
-        rate=int(d['default_samplerate'])
+        rate=int(d['default_samplerate']);key=(d['name'],rate);ring=rings.setdefault(key,deque(maxlen=6000))
+        names[i]=d['name']
         def cb(data,frames,t,status):
-            if app.on and not app.speaking and not app.busy:
-                try:events.put_nowait((i,bytes(data),rate,time.monotonic()))
+            if not app.on:
+                ring.clear();return
+            stamp=time.monotonic();raw=bytes(data)
+            ring.append((stamp,raw))
+            while ring and stamp-ring[0][0]>600:ring.popleft()
+            if not app.speaking and not app.busy:
+                try:events.put_nowait((i,raw,rate,stamp,d['name']))
                 except queue.Full:pass
         stream=sd.RawInputStream(device=i,samplerate=rate,channels=1,dtype='int16',blocksize=max(1,rate//10),callback=cb)
         stream.start();return stream
@@ -144,10 +153,9 @@ def listen(app):
             try:stream.close()
             except Exception:pass
     def newstate():
-        return dict(chunks=[],pre=[],silence=0,floor=100,peak=0,resample=None)
+        return dict(chunks=[],pre=[],silence=0,floor=100,peak=0,resample=None,start=0)
     def refresh():
-        # PortAudio may require reinitialization for devices attached after launch.
-        close_all();streams.clear();states.clear()
+        close_all();streams.clear();states.clear();names.clear()
         while not events.empty():
             try:events.get_nowait()
             except queue.Empty:break
@@ -156,74 +164,110 @@ def listen(app):
         for i,d in endpoints().items():
             try:streams[i]=open_stream(i,d);states[i]=newstate()
             except Exception as e:app.events.put(('error','Micro '+d['name']+' : '+str(e)))
-        app.events.put(('ready','Micros actifs : '+', '.join(sd.query_devices(i)['name'] for i in streams) if streams else 'Aucun micro WASAPI disponible'))
+        app.events.put(('ready','Micros actifs : '+', '.join(names.values()) if streams else 'Aucun micro WASAPI disponible'))
+    def recognize():
+        owner=None;local_awake=0;last_end=0;full_failed=False
+        while not app.closed:
+            try:batch=segments.get(timeout=.2)
+            except queue.Empty:continue
+            if not app.on or app.busy or app.speaking:continue
+            for start,end,i,score,raw,name in batch:
+                if app.closed or not app.on or app.busy or app.speaking:break
+                if time.monotonic()-end>60:continue
+                if not app.awake and time.monotonic()>local_awake:owner=None
+                active=owner==name and (time.monotonic()<app.awake or time.monotonic()<local_awake)
+                # A second microphone can capture the same utterance.
+                if active and end<=last_end+.25:continue
+                if owner is not None and time.monotonic()<local_awake and owner!=name:continue
+                try:
+                    large.processing=True
+                    try:
+                        if FULL.exists() and large.model!=FULL and not full_failed:
+                            with large.lock:
+                                large.close()
+                                if large.proc:large.proc.wait(timeout=10)
+                                large.proc=None;large.model=FULL
+                                try:large.start();logging.info('Whisper Large V3 complet actif')
+                                except Exception:
+                                    full_failed=True;large.close();large.proc=None;large.model=LARGE
+                                    logging.warning('Large V3 indisponible : retour Turbo')
+                        text=large.transcribe(raw)
+                    finally:large.processing=False
+                    if not app.on or app.busy or app.speaking:break
+                    if not active:
+                        wake_debug(text,raw)
+                        if wake_match(text) is None:
+                            logging.info('Wake: non reconnu par Whisper')
+                            continue
+                        text=strip_wake(text)
+                        while text and wake_match(text) is not None:text=strip_wake(text)
+                        logging.info('Wake: reconnu Whisper, demande=%s',bool(text))
+                        owner=name;local_awake=time.monotonic()+60
+                        app.events.put(('wake',name))
+                    elif wake_match(text) is not None:
+                        text=strip_wake(text)
+                    last_end=end
+                    if text:
+                        logging.info('Demande reconnue, remise à l application')
+                        app.events.put(('heard',text))
+                        # Give the UI time to set busy or enter dictation.
+                        time.sleep(.15)
+                        if app.busy or not app.awake:owner=None;local_awake=0
+                    break
+                except Exception as e:app.events.put(('error',str(e)))
+    def submit(batch):
+        # Keep the more recent audio if processing falls behind.
+        if segments.full():
+            try:segments.get_nowait()
+            except queue.Empty:pass
+            logging.info('File audio saturée : ancien segment écarté')
+        try:segments.put_nowait(sorted(batch,key=lambda x:x[3],reverse=True))
+        except queue.Full:pass
     try:
         refresh();last_scan=time.monotonic();candidates=[]
-        # Load the large model after the microphone is ready, not on the first request.
+        threading.Thread(target=recognize,daemon=True).start()
         def warm():
-            if LARGE.exists() and not app.closed:
-                try:large.start()
-                except Exception:app.events.put(('error','Préchargement Turbo échoué ; nouvel essai à la demande.'))
+            try:large.start()
+            except Exception:app.events.put(('error','Préchargement Turbo échoué ; nouvel essai à la demande.'))
         threading.Thread(target=warm,daemon=True).start()
         while not app.closed:
             now=time.monotonic()
+            if not app.on:
+                for ring in rings.values():ring.clear()
             if WAKE_DIAG_FLAG.exists():
                 try:
                     if time.time()>float(WAKE_DIAG_FLAG.read_text(encoding='ascii')):
                         WAKE_DIAG_FLAG.unlink(missing_ok=True);WAKE_DIAG.unlink(missing_ok=True)
                 except (OSError,ValueError):pass
-            if owner is not None and (not app.on or (now>=app.awake and not app.busy and not app.speaking)):
-                owner=None;candidates.clear()
-            if now-last_scan>45 and owner is None and not any(x['chunks'] for x in states.values()) and not app.busy and not app.speaking:
+            if now-last_scan>45 and not candidates and segments.empty() and not any(x['chunks'] for x in states.values()) and not app.busy and not app.speaking and not app.awake and not getattr(large,'processing',False):
                 refresh();last_scan=now
-            try:i,data,rate,t=events.get(timeout=.1)
+            try:i,data,rate,t,name=events.get(timeout=.1)
             except queue.Empty:i=None
             if not app.on or app.speaking or app.busy:
                 for x in states.values():x['chunks']=[];x['pre']=[];x['silence']=0
-                candidates.clear();continue
-            if i is not None and now-t>12:continue
-            if i is not None and i in states and (owner is None or i==owner):
+                candidates.clear()
+                while not events.empty():
+                    try:events.get_nowait()
+                    except queue.Empty:break
+                while not segments.empty():
+                    try:segments.get_nowait()
+                    except queue.Empty:break
+                continue
+            if i is not None and i in states:
                 x=states[i]
                 if rate!=16000:data,x['resample']=audioop.ratecv(data,2,1,rate,16000,x['resample'])
                 rms=audioop.rms(data,2);loud=rms>max(100,x['floor']*2.0)
                 if not x['chunks'] and not loud:
                     x['floor']=.98*x['floor']+.02*rms;x['pre']=(x['pre']+[data])[-10:]
                 else:
-                    if not x['chunks']:x['chunks']=x['pre'][:];x['pre']=[];x['peak']=0
+                    if not x['chunks']:x['chunks']=x['pre'][:];x['pre']=[];x['peak']=0;x['start']=t-len(x['chunks'])*.1
                     x['chunks'].append(data);x['peak']=max(x['peak'],rms/max(1,x['floor']))
                     x['silence']=0 if loud else x['silence']+1
                     if x['silence']>=8 or len(x['chunks'])>=450:
                         raw=b''.join(x['chunks']);x['chunks']=[];x['silence']=0
-                        if len(raw)>=14000:candidates.append((now,i,x['peak'],raw))
-            if not candidates or (owner is None and now-candidates[0][0]<.15):continue
-            batch=sorted(candidates,key=lambda x:x[2],reverse=True);candidates=[]
-            for _,i,score,raw in batch:
-                if owner is not None and i!=owner:continue
-                try:
-                    active=owner is not None and time.monotonic()<app.awake
-                    # A single Turbo inference: Base was dropping valid wake phrases.
-                    s=large.transcribe(raw)
-                    if not active:
-                        wake_debug(s,raw)
-                        if wake_match(s) is None:
-                            logging.info('Wake: non reconnu par Turbo')
-                            continue
-                        s=strip_wake(s)
-                        while s and wake_match(s) is not None:s=strip_wake(s)
-                        logging.info('Wake: reconnu Turbo, demande=%s',bool(s))
-                        owner=i;owner_until=time.monotonic()+90
-                        app.events.put(('wake',sd.query_devices(i)['name']))
-                        if not s:app.events.put(('say','Oui ?'))
-                    elif wake_match(s) is not None:
-                        s=strip_wake(s)
-                    owner_until=time.monotonic()+90
-                    if s:
-                        logging.info('Demande reconnue, remise à l application')
-                        app.events.put(('heard',s))
-                    for j,x in states.items():
-                        if j!=owner:x['chunks']=[];x['pre']=[];x['silence']=0
-                    break
-                except Exception as e:app.events.put(('error',str(e)))
+                        if len(raw)>=14000:candidates.append((x['start'],t,i,x['peak'],raw,name))
+            if candidates and now-candidates[0][1]>=.15:
+                batch=candidates;candidates=[];submit(batch)
     except Exception as e:app.events.put(('error','Micro : '+str(e)))
     finally:
         close_all();large.close()

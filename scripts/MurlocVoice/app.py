@@ -71,7 +71,7 @@ class App:
                 chosen=pick(c)
                 if not chosen:raise RuntimeError('Tous les quotas connus sont sous le seuil.')
                 self.events.put(('notice','Envoi à '+NAMES[chosen['provider']]+'.'))
-                answer,sid,streamed=ask(chosen,text,on_text=lambda chunk:self.events.put(('speech_chunk',(chunk,source,volume))))
+                answer,sid,streamed=ask(chosen,text,on_text=lambda chunk:self.events.put(('speech_chunk',(chunk,source,volume))),voice_input=source is not None)
                 self.events.put(('answer',(chosen,answer,sid,streamed,source,volume)))
             except Exception as e:self.events.put(('fail',str(e)))
         threading.Thread(target=work,daemon=True).start()
