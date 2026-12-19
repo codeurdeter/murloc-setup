@@ -181,7 +181,7 @@ class App:
                 if self.on and not self.busy and not self.speaking:
                     self.audio_phase=v
                     if v=='idle':self.awake=0;self.selected=None;self.dictating=False;self.parts=[]
-                    labels={'capture':'Écoute active : parle maintenant','transcribe':'Transcription en cours…','idle':'En attente de Bonjour ordinateur'}
+                    labels={'capture':'Écoute active : parle maintenant','await_request':'Réveil détecté : en attente de ta demande','transcribe':'Transcription en cours…','idle':'En attente de Bonjour ordinateur'}
                     self.state.set(labels.get(v,v))
             elif k=='heard':
                 text,ack=v

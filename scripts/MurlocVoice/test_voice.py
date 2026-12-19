@@ -82,6 +82,13 @@ class VoiceTests(unittest.TestCase):
             b,sid,_=claude_stream(args,b"two",5,None,live=live)
             self.assertEqual((b,sid),("two","same"))
         finally:live.close()
+    def test_recover_followup(self):
+        from speech import recover_followup
+        self.assertEqual(recover_followup([(b'a',False)]*10),([],0))
+        blocks=[(bytes([i]),i in (5,6)) for i in range(10)]
+        self.assertEqual(recover_followup(blocks),([bytes([i]) for i in range(2,10)],3))
+        kept,quiet=recover_followup([(b'v',True)]+[(b's',False)]*90)
+        self.assertEqual((len(kept),quiet),(8,7))
     def test_adaptive_progressive(self):
         from speech import progressive_ready,merge_progressive
         self.assertFalse(progressive_ready(64000,0.2,0,2,0))
