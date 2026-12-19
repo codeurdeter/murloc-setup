@@ -184,12 +184,4 @@ La fenêtre liste chaque microphone transmettant réellement des blocs audio. Ac
   Le tampon brut de dix minutes reste indépendant. Désactiver au démarrage
   avec MURLOC_AEC=0 si le signal réel est dégradé. Test synthétique de
   suppression d'écho réussi ; pas encore de mesure acoustique sur le PC.
-- GPU : Vulkan 1.3.215 et OpenVINO 2024.6 détectent l'Intel UHD 620.
-  OpenVINO expose FP16/FP32 mais pas INT8 GPU dans les capacités annoncées.
-  Le téléchargement des poids de l'encodeur Large V3 OpenVINO a bloqué à
-  zéro octet après plusieurs minutes et le test a été arrêté. probe_gpu.py
-  permet de reprendre le diagnostic avec un environnement OpenVINO séparé
-  et les fichiers openvino_encoder_model.xml/.bin dans
-  downloads/openvino-large-v3. Ce test n'est qu'un benchmark encodeur,
-  pas une validation du pipeline de transcription. CPU Q5 à huit threads
-  reste le moteur actif. Aucun changement de routeur intelligent.
+- GPU : test annule sur demande. OpenVINO et Vulkan reconnaissaient Intel UHD 620, mais aucun gain de transcription valide. Large V3 Q5 reste sur CPU, huit threads. Aucun changement de routeur intelligent.
