@@ -20,7 +20,7 @@ New-Item -ItemType Directory -Path $root | Out-Null
 $who = [Security.Principal.WindowsIdentity]::GetCurrent().Name
 icacls $root /inheritance:r /grant:r "$($who):(OI)(CI)F" '*S-1-5-18:(OI)(CI)F' | Out-Null
 if ($LASTEXITCODE) { throw 'Could not restrict directory permissions.' }
-foreach ($name in 'server.py','murloc_jobs.py','Control.ps1','register.ps1','Copy Murloc.cmd','Rotate Murloc.cmd','Start Murloc.cmd','Stop Murloc.cmd','check.py') {
+foreach ($name in 'server.py','murloc_jobs.py','ai_router.py','install-ai-router.ps1','Control.ps1','register.ps1','Copy Murloc.cmd','Rotate Murloc.cmd','Start Murloc.cmd','Stop Murloc.cmd','check.py') {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $root
 }
 uv venv --python 3.15 "$root\.venv"

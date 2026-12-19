@@ -82,3 +82,7 @@ Pour désinstaller, lancer **Stop Murloc.cmd**, retirer les connecteurs des appl
 ## Administrator access and lid lock
 
 See [maintenance notes](maintenance-2026-12-19.md) for the opt-in administrator setup, lid lock scripts, verification and Docker diagnostics. On this machine the remote connector grants administrator access; keep its URL strictly private. Fresh installs remain limited by default.
+
+## Routeur multi-IA
+
+Voir [Murloc AI Router](AI-ROUTER.md) et [instructions Claude mobile](CLAUDE-FRONT.md).

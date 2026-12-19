@@ -90,3 +90,5 @@ This file (`C:\Users\basto\AGENTS.md`) is the **single source of truth** shared 
   - Start Menu shortcut: `Dell Thermal Mode`
 
 - **Murloc maintenance (2026-12-19):** MurlocWindows runs elevated on this PC; keep the bearer URL private. Docker VHDX is sparse: 58.501 GiB logical, 19.565 GiB allocated; fstrim completed but DiskPart compact refused sparse files. No data deleted. See scripts/Murloc/maintenance-2026-12-19.md in the setup repo.
+
+- **Murloc AI Router (2026-12-19):** MurlocAIRouter is a Limited interactive-logon task; SQLite queue, two concurrent CLI workers, Codex/AGY/Claude adapters, eight MCP AI tools and temporary read-only dashboard. AUTO/ECO avoid the shared Claude quota; AGY quota groups are checked, Gemini Apps/API are not integrated. Write missions use detached Git worktrees; review and integrate only on explicit request. See scripts/Murloc/AI-ROUTER.md and CLAUDE-FRONT.md. Never commit ai-data or bearer URLs.
