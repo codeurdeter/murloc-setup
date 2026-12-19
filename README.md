@@ -116,7 +116,7 @@ Set-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\Keyboard Layout" "Scanc
 
 ### 🛡️ Keep working on AC and hibernate on battery when the lid closes
 
-This laptop can't turn itself on when the lid opens, so press the power button to resume.
+This laptop can't turn itself on when the lid opens, so press the power button to resume. On AC, the MurlocLidLock task locks the session without suspending it. See [maintenance notes](./scripts/Murloc/maintenance-2026-12-19.md) for the opt-in setup and verification.
 
 ```powershell
 powercfg /hibernate on

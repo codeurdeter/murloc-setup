@@ -78,3 +78,7 @@ Start-Sleep 20
 ```
 
 Pour désinstaller, lancer **Stop Murloc.cmd**, retirer les connecteurs des applications, puis exécuter `Unregister-ScheduledTask -TaskName MurlocWindows`. Après avoir récupéré les données utiles, supprimer le dossier d’installation local. Les fichiers reçus dans Téléchargements sont séparés.
+
+## Administrator access and lid lock
+
+See [maintenance notes](maintenance-2026-12-19.md) for the opt-in administrator setup, lid lock scripts, verification and Docker diagnostics. On this machine the remote connector grants administrator access; keep its URL strictly private. Fresh installs remain limited by default.
