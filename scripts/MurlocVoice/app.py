@@ -25,7 +25,7 @@ class App:
         ttk.Button(row,text='Quotas',command=lambda:self.handle('quelle IA')).pack(side='left')
         ttk.Button(row,text='Nouveau chat',command=lambda:self.handle('nouvelle conversation')).pack(side='left')
         ttk.Button(row,text='Quitter',command=self.quit).pack(side='right')
-        ttk.Label(f,text='Reconnaissance : Whisper Large V3 Turbo').pack(anchor='w')
+        ttk.Label(f,text='Réveil : Bonjour ordinateur · Whisper Large V3 / Turbo').pack(anchor='w')
         self.log=tk.Text(f,height=15,wrap='word',state='disabled');self.log.pack(fill='both',expand=True,pady=8)
         self.entry=ttk.Entry(f);self.entry.pack(fill='x');self.entry.bind('<Return>',lambda e:self.typed())
         row=ttk.Frame(f);row.pack(fill='x')
@@ -131,7 +131,7 @@ class App:
             elif k=='error':self.write(v);self.state.set('Diagnostic : '+v[:90]);logging.warning('Erreur locale audio ou périphérique')
             elif k=='fail':logging.warning('Échec CLI');self.busy=False;self.state.set('Erreur distante');self.write(v);self.say('La demande a échoué. Vérifie le quota ou choisis une autre IA. Aucun renvoi automatique.')
             elif k=='answer':
-                c,text,sid,streamed,source,volume=v;self.busy=False;self.state.set('En attente de Hey Murloc')
+                c,text,sid,streamed,source,volume=v;self.busy=False;self.state.set('En attente de Bonjour ordinateur')
                 if sid:
                     self.last=dict(c,id=sid,at=time.time());self.last.pop('explicit',None)
                     try:
@@ -143,7 +143,7 @@ class App:
                 if not sid:self.say('Identifiant de conversation non reçu, reprise indisponible.')
         if self.awake and time.monotonic()>=self.awake and not self.busy and not self.speaking:
             self.awake=0;self.selected=None;self.dictating=False;self.parts=[]
-            if self.on:self.state.set('En attente de Hey Murloc')
+            if self.on:self.state.set('En attente de Bonjour ordinateur')
         if not self.closed:self.root.after(100,self.tick)
 if __name__=='__main__':
     import ctypes

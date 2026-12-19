@@ -4,7 +4,7 @@ import sherpa_onnx, sentencepiece
 ROOT=Path(__file__).resolve().parent
 DIR=ROOT/'models'/'kws-fr'
 STEM='epoch-20-avg-2-chunk-16-left-64'
-PHRASES=('hey murloc','hé murloc','et murloc','murloc','bonjour murloc','salut murloc','ordinateur','bonjour ordinateur')
+PHRASES=('bonjour ordinateur',)
 class WakeSpotter:
     def __init__(self,phrases=PHRASES):
         sp=sentencepiece.SentencePieceProcessor(model_file=str(DIR/'bpe.model'))
@@ -17,6 +17,5 @@ class WakeSpotter:
         stream.accept_waveform(16000,np.frombuffer(raw,dtype='<i2').astype(np.float32)/32768)
         while self.model.is_ready(stream):
             self.model.decode_stream(stream)
-        result=self.model.get_result(stream)
-        if result:self.model.reset_stream(stream)
-        return result
+        result=self.model.keyword_spotter.get_result(stream)
+        return (result.keyword,list(result.timestamps)) if result.keyword else None

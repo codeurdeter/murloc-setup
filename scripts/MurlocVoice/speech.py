@@ -123,8 +123,11 @@ def speak(text,source=None,volume=75):
 
 def listen(app):
     """Continuous RAM capture, independent of the slower recognition worker."""
-    from router import strip_wake,wake_match
+    from router import split_computer_wake,norm
     from collections import deque
+    from kws import WakeSpotter
+    spotter=WakeSpotter()
+    owner=None;deadline=0;generation=0;blocked=False
     large=Whisper(FULL if FULL.exists() else LARGE,6)
     events=queue.Queue(maxsize=1200)
     segments=queue.Queue(maxsize=16)
@@ -153,7 +156,7 @@ def listen(app):
             try:stream.close()
             except Exception:pass
     def newstate():
-        return dict(chunks=[],pre=[],silence=0,floor=100,peak=0,resample=None,start=0)
+        return dict(stream=spotter.stream(),origin=None,history=deque(maxlen=35),chunks=[],silence=0,floor=100,resample=None,first=False,cut=0)
     def refresh():
         close_all();streams.clear();states.clear();names.clear()
         while not events.empty():
@@ -165,109 +168,112 @@ def listen(app):
             try:streams[i]=open_stream(i,d);states[i]=newstate()
             except Exception as e:app.events.put(('error','Micro '+d['name']+' : '+str(e)))
         app.events.put(('ready','Micros actifs : '+', '.join(names.values()) if streams else 'Aucun micro WASAPI disponible'))
-    def recognize():
-        owner=None;local_awake=0;last_end=0;full_failed=False
-        while not app.closed:
-            try:batch=segments.get(timeout=.2)
-            except queue.Empty:continue
-            if not app.on or app.busy or app.speaking:continue
-            for start,end,i,score,raw,name in batch:
-                if app.closed or not app.on or app.busy or app.speaking:break
-                if time.monotonic()-end>60:continue
-                if not app.awake and time.monotonic()>local_awake:owner=None
-                active=owner==name and (time.monotonic()<app.awake or time.monotonic()<local_awake)
-                # A second microphone can capture the same utterance.
-                if active and end<=last_end+.25:continue
-                if owner is not None and time.monotonic()<local_awake and owner!=name:continue
-                try:
-                    large.processing=True
-                    try:
-                        if FULL.exists() and large.model!=FULL and not full_failed:
-                            with large.lock:
-                                large.close()
-                                if large.proc:large.proc.wait(timeout=10)
-                                large.proc=None;large.model=FULL
-                                try:large.start();logging.info('Whisper Large V3 complet actif')
-                                except Exception:
-                                    full_failed=True;large.close();large.proc=None;large.model=LARGE
-                                    logging.warning('Large V3 indisponible : retour Turbo')
-                        text=large.transcribe(raw)
-                    finally:large.processing=False
-                    if not app.on or app.busy or app.speaking:break
-                    if not active:
-                        wake_debug(text,raw)
-                        if wake_match(text) is None:
-                            logging.info('Wake: non reconnu par Whisper')
-                            continue
-                        text=strip_wake(text)
-                        while text and wake_match(text) is not None:text=strip_wake(text)
-                        logging.info('Wake: reconnu Whisper, demande=%s',bool(text))
-                        owner=name;local_awake=time.monotonic()+60
-                        app.events.put(('wake',name))
-                    elif wake_match(text) is not None:
-                        text=strip_wake(text)
-                    last_end=end
-                    if text:
-                        logging.info('Demande reconnue, remise à l application')
-                        app.events.put(('heard',text))
-                        # Give the UI time to set busy or enter dictation.
-                        time.sleep(.15)
-                        if app.busy or not app.awake:owner=None;local_awake=0
-                    break
-                except Exception as e:app.events.put(('error',str(e)))
-    def submit(batch):
-        # Keep the more recent audio if processing falls behind.
-        if segments.full():
+    def rearm():
+        nonlocal owner,deadline,generation
+        owner=None;deadline=0;generation+=1
+        for i in list(states):states[i]=newstate()
+        while not segments.empty():
             try:segments.get_nowait()
-            except queue.Empty:pass
-            logging.info('File audio saturée : ancien segment écarté')
-        try:segments.put_nowait(sorted(batch,key=lambda x:x[3],reverse=True))
-        except queue.Full:pass
+            except queue.Empty:break
+    def recognize():
+        full_failed=False
+        while not app.closed:
+            try:gen,name,raw,first,cut=segments.get(timeout=.2)
+            except queue.Empty:continue
+            if gen!=generation or not app.on or app.busy or app.speaking:continue
+            try:
+                large.processing=True
+                try:
+                    if FULL.exists() and large.model!=FULL and not full_failed:
+                        with large.lock:
+                            large.close()
+                            if large.proc:large.proc.wait(timeout=10)
+                            large.proc=None;large.model=FULL
+                            try:large.start();logging.info('Whisper Large V3 complet actif')
+                            except Exception:
+                                full_failed=True;large.close();large.proc=None;large.model=LARGE
+                                logging.warning('Large V3 indisponible : retour Turbo')
+                    text=large.transcribe(raw)
+                    if first:
+                        matched,rest=split_computer_wake(text)
+                        if matched:text=rest
+                        else:
+                            post=raw[cut:]
+                            text=large.transcribe(post) if len(post)>=24000 and audioop.rms(post,2)>100 else ''
+                            matched,rest=split_computer_wake(text)
+                            if matched:text=rest
+                        if norm(text) in ('bonjour','ordinateur','bonjour ordinateur'):text=''
+                finally:large.processing=False
+                if gen!=generation or not app.on or app.busy or app.speaking:continue
+                if text.strip():
+                    logging.info('Demande reconnue après KWS')
+                    app.events.put(('heard',text))
+                    time.sleep(.2)
+                else:logging.info('Réveil seul : écoute silencieuse')
+            except Exception as e:app.events.put(('error',str(e)))
+    def submit(name,raw,first,cut):
+        if segments.full():
+            logging.warning('File audio saturée : segment non envoyé');return
+        segments.put_nowait((generation,name,raw,first,cut))
     try:
-        refresh();last_scan=time.monotonic();candidates=[]
+        logging.info('KWS Sherpa-ONNX actif : Bonjour ordinateur')
+        refresh();last_scan=time.monotonic()
         threading.Thread(target=recognize,daemon=True).start()
         def warm():
             try:large.start()
-            except Exception:app.events.put(('error','Préchargement Turbo échoué ; nouvel essai à la demande.'))
+            except Exception:app.events.put(('error','Préchargement Whisper échoué'))
         threading.Thread(target=warm,daemon=True).start()
         while not app.closed:
             now=time.monotonic()
             if not app.on:
                 for ring in rings.values():ring.clear()
-            if WAKE_DIAG_FLAG.exists():
-                try:
-                    if time.time()>float(WAKE_DIAG_FLAG.read_text(encoding='ascii')):
-                        WAKE_DIAG_FLAG.unlink(missing_ok=True);WAKE_DIAG.unlink(missing_ok=True)
-                except (OSError,ValueError):pass
-            if now-last_scan>45 and not candidates and segments.empty() and not any(x['chunks'] for x in states.values()) and not app.busy and not app.speaking and not app.awake and not getattr(large,'processing',False):
-                refresh();last_scan=now
-            try:i,data,rate,t,name=events.get(timeout=.1)
-            except queue.Empty:i=None
-            if not app.on or app.speaking or app.busy:
-                for x in states.values():x['chunks']=[];x['pre']=[];x['silence']=0
-                candidates.clear()
+            if not app.on or app.busy or app.speaking:
+                if not blocked:rearm();blocked=True
                 while not events.empty():
                     try:events.get_nowait()
                     except queue.Empty:break
-                while not segments.empty():
-                    try:segments.get_nowait()
-                    except queue.Empty:break
+                time.sleep(.05);continue
+            if blocked:blocked=False;rearm()
+            if owner is not None and (now>deadline or (not app.awake and now>deadline-59 and not getattr(large,'processing',False))):rearm()
+            if now-last_scan>45 and owner is None and not getattr(large,'processing',False):
+                refresh();last_scan=now
+            try:i,data,rate,t,name=events.get(timeout=.1)
+            except queue.Empty:continue
+            if i not in states:continue
+            x=states[i]
+            if rate!=16000:data,x['resample']=audioop.ratecv(data,2,1,rate,16000,x['resample'])
+            rms=audioop.rms(data,2);loud=rms>max(100,x['floor']*2.0)
+            if owner is None:
+                if not loud:x['floor']=.98*x['floor']+.02*rms
+                x['history'].append((t,data))
+                if x['origin'] is None:x['origin']=t-len(data)/32000
+                result=spotter.feed(x['stream'],data)
+                if not result:continue
+                keyword,times=result
+                start=x['origin']+(times[0] if times else 0)-.30
+                end=x['origin']+(times[-1] if times else 0)+.16
+                previous=[(ts,pcm) for ts,pcm in x['history'] if ts>=max(start,t-3.0)]
+                if not previous:previous=[(t,data)]
+                clip_start=previous[0][0]-len(previous[0][1])/32000
+                x['chunks']=[pcm for ts,pcm in previous];x['cut']=max(0,int((end-clip_start)*16000)*2)
+                x['silence']=0;x['first']=True;owner=name;deadline=now+60
+                logging.info('KWS détecté : Bonjour ordinateur (%s)',name)
+                app.events.put(('wake',name))
                 continue
-            if i is not None and i in states:
-                x=states[i]
-                if rate!=16000:data,x['resample']=audioop.ratecv(data,2,1,rate,16000,x['resample'])
-                rms=audioop.rms(data,2);loud=rms>max(100,x['floor']*2.0)
-                if not x['chunks'] and not loud:
-                    x['floor']=.98*x['floor']+.02*rms;x['pre']=(x['pre']+[data])[-10:]
-                else:
-                    if not x['chunks']:x['chunks']=x['pre'][:];x['pre']=[];x['peak']=0;x['start']=t-len(x['chunks'])*.1
-                    x['chunks'].append(data);x['peak']=max(x['peak'],rms/max(1,x['floor']))
-                    x['silence']=0 if loud else x['silence']+1
-                    if x['silence']>=8 or len(x['chunks'])>=450:
-                        raw=b''.join(x['chunks']);x['chunks']=[];x['silence']=0
-                        if len(raw)>=14000:candidates.append((x['start'],t,i,x['peak'],raw,name))
-            if candidates and now-candidates[0][1]>=.15:
-                batch=candidates;candidates=[];submit(batch)
-    except Exception as e:app.events.put(('error','Micro : '+str(e)))
+            if name!=owner:continue
+            if not x['chunks'] and not loud:
+                x['floor']=.98*x['floor']+.02*rms
+                x['history'].append((t,data));continue
+            if not x['chunks']:
+                x['chunks']=[pcm for ts,pcm in list(x['history'])[-5:]]
+                x['history'].clear()
+            x['chunks'].append(data)
+            x['silence']=0 if loud else x['silence']+1
+            if x['silence']>=8 or len(x['chunks'])>=300:
+                raw=b''.join(x['chunks']);first=x['first'];cut=x['cut']
+                x['chunks']=[];x['silence']=0;x['first']=False;x['cut']=0;x['history'].clear()
+                if len(raw)>=14000:submit(name,raw,first,cut)
+                deadline=now+60
+    except Exception as e:app.events.put(('error','Micro/KWS : '+str(e)));logging.exception('Échec capture KWS')
     finally:
         close_all();large.close()

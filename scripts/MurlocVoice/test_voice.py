@@ -40,6 +40,11 @@ class VoiceTests(unittest.TestCase):
         parser.add("Voici la suite.")
         parser.flush()
         self.assertEqual(chunks,["Bonjour, voici une réponse.","Voici la suite."])
+    def test_computer_wake(self):
+        from router import split_computer_wake
+        self.assertEqual(split_computer_wake("Bonjour ordinateur, fais-moi une blague."),(True,"fais-moi une blague."))
+        self.assertEqual(split_computer_wake("Bonjour ordinateur."),(True,""))
+        self.assertEqual(split_computer_wake("Je parle de mon ordinateur."),(False,"Je parle de mon ordinateur."))
     def test_voice_context(self):
         for provider in ("claude","codex","agy"):
             args,data,_=build({"provider":provider},"une blague")

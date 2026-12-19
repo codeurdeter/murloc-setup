@@ -45,6 +45,9 @@ def wake_candidate(s):
     if parts[0] in GREETINGS and len(parts)>1:
         return any(4<=len(n)<=10 and min(distance(n,x) for x in ('murloc','mureloc','merloc'))<=2 for n in (parts[1],''.join(parts[1:3])))
     return False
+def split_computer_wake(text):
+    m=re.match(r"^\s*bonjour[\s,.-]+(?:l[’']\s*)?ordinateur\b[\s,.:;!?-]*",text,re.I)
+    return (m is not None,text[m.end():].strip() if m else text.strip())
 def has_end(s):
     return bool(END_RAW.search(s))
 def strip_end(s):
