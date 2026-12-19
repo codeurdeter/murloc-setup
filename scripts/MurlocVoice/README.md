@@ -44,3 +44,6 @@ Sherpa-ONNX KWS français, une seule phrase configurée : « Bonjour ordinateur 
 
 ### Réduction de latence et sensibilité
 Retour à Large V3 Turbo pour les demandes (le modèle complet reste installé), contexte audio plus court, silence de fin 600 ms, une seule transcription de la demande après le mot de réveil. Sherpa-ONNX : variantes proches de « Bonjour ordinateur », seuil 0,14 et score 2,0 ; le mot seul n’est pas un déclencheur. Répéter le réveil avant envoi invalide les segments précédents. Les mesures de contexte sur V3 donnaient 4,89 s au lieu de 11,48 s pour un extrait de 1,5 s, mais les conditions n’étaient pas parfaitement contrôlées. Validation réelle de la sensibilité encore nécessaire.
+
+### Fin de parole robuste
+Le niveau RMS seul pouvait garder la capture active 30 secondes dans le bruit ambiant, notamment après augmentation du gain Windows. WebRTC VAD (mode 3) remplace le seuil RMS pour distinguer la parole du bruit et clôturer après 700 ms sans parole. Le KWS continue à recevoir tous les blocs audio tant que le service n’est pas occupé, sans filtre VAD préalable. Transcription unique du segment depuis le réveil, puis retrait de la formule. Capture RAM 10 min indépendante ; aucun envoi de cet historique. Limite de sécurité de 30 s par segment maintenue. Aucun signal sonore de réveil. Validation sur voix réelle à confirmer.

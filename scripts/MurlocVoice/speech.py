@@ -2,6 +2,7 @@ from pathlib import Path
 import audioop, atexit, io, queue, socket, subprocess, tempfile, time, wave, threading
 import requests, sounddevice as sd
 import json, numpy as np, logging
+import webrtcvad
 from audio_route import choose_output
 ROOT=Path(__file__).resolve().parent
 WAKE_DIAG=ROOT/'wake-debug.tmp'
@@ -121,6 +122,11 @@ def speak(text,source=None,volume=75):
         with sd.OutputStream(device=device,samplerate=target,channels=channels,dtype='float32') as out:
             play(raw,rate,src_channels,out)
 
+def speech_block(vad,raw):
+    """Classify speech, not simply acoustic energy (16 kHz, 20 ms frames)."""
+    frames=[raw[i:i+640] for i in range(0,len(raw)-639,640)]
+    return bool(frames) and sum(vad.is_speech(frame,16000) for frame in frames)>=max(1,(len(frames)+2)//3)
+
 def listen(app):
     """Continuous RAM capture, independent of the slower recognition worker."""
     from router import split_computer_wake,norm
@@ -156,7 +162,7 @@ def listen(app):
             try:stream.close()
             except Exception:pass
     def newstate():
-        return dict(stream=spotter.stream(),origin=None,history=deque(maxlen=35),chunks=[],silence=0,floor=100,resample=None,first=False,cut=0)
+        return dict(stream=spotter.stream(),origin=None,history=deque(maxlen=35),chunks=[],silence=0,floor=100,resample=None,first=False,cut=0,vad=webrtcvad.Vad(3),quiet=0)
     def refresh():
         close_all();streams.clear();states.clear();names.clear()
         while not events.empty():
@@ -183,13 +189,8 @@ def listen(app):
             try:
                 large.processing=True
                 try:
-                    if first:
-                        # KWS already established activation. Keep a little
-                        # overlap at the boundary, but do not decode twice.
-                        post=raw[max(0,cut-8000):]
-                        if len(post)<16000 or audioop.rms(post,2)<70:text=''
-                        else:text=large.transcribe(post)
-                    else:text=large.transcribe(raw)
+                    # Decode only the captured utterance, not the ten-minute buffer.
+                    text=large.transcribe(raw)
                     while True:
                         matched,rest=split_computer_wake(text)
                         if not matched:break
@@ -229,20 +230,24 @@ def listen(app):
                 time.sleep(.05);continue
             if blocked:blocked=False;rearm()
             if owner is not None and (now>deadline or (not app.awake and now>deadline-59 and not getattr(large,'processing',False))):rearm()
-            if now-last_scan>45 and owner is None and not getattr(large,'processing',False):
+            if now-last_scan>45 and owner is None and all(x['quiet']>=10 for x in states.values()) and not getattr(large,'processing',False):
                 refresh();last_scan=now
             try:i,data,rate,t,name=events.get(timeout=.1)
             except queue.Empty:continue
             if i not in states:continue
             x=states[i]
             if rate!=16000:data,x['resample']=audioop.ratecv(data,2,1,rate,16000,x['resample'])
-            rms=audioop.rms(data,2);loud=rms>max(100,x['floor']*2.0)
+            rms=audioop.rms(data,2);loud=speech_block(x['vad'],data)
+            x['quiet']=0 if loud else x['quiet']+1
             if owner is None or name==owner:
                 if not loud:x['floor']=.98*x['floor']+.02*rms
                 x['history'].append((t,data))
                 if x['origin'] is None:x['origin']=t-len(data)/32000
                 result=spotter.feed(x['stream'],data)
-                if not result and owner is None:continue
+                if not result and owner is None:
+                    if x['quiet']>=30:
+                        x['stream']=spotter.stream();x['origin']=None;x['quiet']=0
+                    continue
                 if result:
                     keyword,times=result
                     start=x['origin']+(times[0] if times else 0)-.30
@@ -264,10 +269,12 @@ def listen(app):
                 x['history'].clear()
             x['chunks'].append(data)
             x['silence']=0 if loud else x['silence']+1
-            if x['silence']>=6 or len(x['chunks'])>=300:
+            if x['silence']>=7 or len(x['chunks'])>=300:
                 raw=b''.join(x['chunks']);first=x['first'];cut=x['cut']
                 x['chunks']=[];x['silence']=0;x['first']=False;x['cut']=0;x['history'].clear()
-                if len(raw)>=14000:submit(name,raw,first,cut)
+                if len(raw)>=14000:
+                    logging.info('Fin de segment : %.2fs audio, %s',len(raw)/32000,'silence vocal' if x['quiet']>=6 else 'limite')
+                    submit(name,raw,first,cut)
                 deadline=now+60
     except Exception as e:app.events.put(('error','Micro/KWS : '+str(e)));logging.exception('Échec capture KWS')
     finally:

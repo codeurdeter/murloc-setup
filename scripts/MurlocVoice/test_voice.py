@@ -40,6 +40,10 @@ class VoiceTests(unittest.TestCase):
         parser.add("Voici la suite.")
         parser.flush()
         self.assertEqual(chunks,["Bonjour, voici une réponse.","Voici la suite."])
+    def test_voice_activity(self):
+        import webrtcvad
+        from speech import speech_block
+        self.assertFalse(speech_block(webrtcvad.Vad(3),bytes(3200)))
     def test_computer_wake(self):
         from router import split_computer_wake
         self.assertEqual(split_computer_wake("Bonjour ordinateur, fais-moi une blague."),(True,"fais-moi une blague."))

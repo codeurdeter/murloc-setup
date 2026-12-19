@@ -4,3 +4,4 @@ requests==2.34.2
 pywin32==312
 sherpa-onnx==2.0.4
 sentencepiece==0.2.3
+webrtcvad-wheels==2.0.14.post1
