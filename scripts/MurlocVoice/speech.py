@@ -133,7 +133,7 @@ def speech_block(vad,raw):
 
 def listen(app):
     """Continuous RAM capture, independent of the slower recognition worker."""
-    from router import split_computer_wake,find_computer_wake,norm
+    from router import split_computer_wake,find_computer_wake,norm,stop_match
     from collections import deque
     from kws import WakeSpotter
     spotter=WakeSpotter()
@@ -150,11 +150,11 @@ def listen(app):
     def vosk_stream():
         if vosk_model is None:return None
         from vosk import KaldiRecognizer
-        return KaldiRecognizer(vosk_model,16000,json.dumps(['bonjour ordinateur','bonjour l ordinateur','[unk]'],ensure_ascii=False))
+        return KaldiRecognizer(vosk_model,16000,json.dumps(['bonjour ordinateur','bonjour l ordinateur','stop ordinateur','stop l ordinateur','[unk]'],ensure_ascii=False))
 
     owner=None;deadline=0;generation=0;blocked=False;pending=None
-    completed=queue.Queue()
-    large=Whisper(FULL,6)
+    completed=queue.Queue();seen_stop=app.stop_serial
+    large=Whisper(FULL,8)
     base=Whisper(BASE,2)
     fallback_jobs=queue.Queue(maxsize=1);fallback_hits=queue.Queue(maxsize=4)
     events=queue.Queue(maxsize=1200)
@@ -174,7 +174,7 @@ def listen(app):
             stamp=time.monotonic();raw=bytes(data)
             ring.append((stamp,raw))
             while ring and stamp-ring[0][0]>600:ring.popleft()
-            if not app.busy or app.speaking or app.interrupted:
+            if app.on:
                 try:events.put_nowait((i,raw,rate,stamp,d['name']))
                 except queue.Full:pass
         stream=sd.RawInputStream(device=i,samplerate=rate,channels=1,dtype='int16',blocksize=max(1,rate//10),callback=cb)
@@ -221,7 +221,7 @@ def listen(app):
         while not app.closed:
             try:gen,name,raw,first,cut=segments.get(timeout=.2)
             except queue.Empty:continue
-            if gen!=generation or not app.on or ((app.busy or app.speaking) and not app.interrupted):continue
+            if gen!=generation or seen_stop!=app.stop_serial or not app.on or (app.busy or app.speaking):continue
             try:
                 app.events.put(('audio_phase','transcribe'))
                 large.processing=True
@@ -237,7 +237,9 @@ def listen(app):
                         text=rest
                     if norm(text) in ('bonjour','ordinateur','bonjour ordinateur','bonjour l ordinateur','ordinnateur','nateur','teur'):text=''
                 finally:large.processing=False
-                if gen!=generation or not app.on or ((app.busy or app.speaking) and not app.interrupted):continue
+                if gen!=generation or seen_stop!=app.stop_serial or not app.on or (app.busy or app.speaking):continue
+                if stop_match(text):
+                    app.stop_everything();continue
                 if text.strip():
                     logging.info('Demande reconnue après KWS')
                     app.events.put(('heard',text))
@@ -273,22 +275,24 @@ def listen(app):
             while True:
                 try:done_gen,was_sent=completed.get_nowait()
                 except queue.Empty:break
-                if done_gen==generation:
-                    pending=None;deadline=now+(15 if was_sent else 12)
+                if done_gen==generation and not was_sent:
+                    pending=None;deadline=now+12
             if not app.on:
                 for ring in rings.values():ring.clear()
-            playing=app.speaking and not app.interrupted
-            if not app.on or ((app.busy or app.speaking) and not app.interrupted):
+            if seen_stop!=app.stop_serial:
+                seen_stop=app.stop_serial;rearm()
+                while not events.empty():
+                    try:events.get_nowait()
+                    except queue.Empty:break
+            occupied=app.busy or app.speaking
+            if not app.on:
                 if not blocked:rearm();blocked=True
-                if not app.on or not playing:
-                    while not events.empty():
-                        try:events.get_nowait()
-                        except queue.Empty:break
-                    time.sleep(.05);continue
-            elif blocked:blocked=False;rearm()
+                time.sleep(.05);continue
+            if occupied and not blocked:rearm();blocked=True
+            elif not occupied and blocked:blocked=False;rearm()
             if owner is not None and pending is None and not getattr(large,'processing',False) and segments.empty() and (now>deadline or (not app.awake and now>deadline-14)):
                 rearm();app.events.put(('audio_phase','idle'))
-            if now-last_scan>45 and owner is None and all(x['quiet']>=10 for x in states.values()) and not getattr(large,'processing',False):
+            if now-last_scan>45 and not occupied and owner is None and all(x['quiet']>=10 for x in states.values()) and not getattr(large,'processing',False):
                 refresh();last_scan=now
             try:i,data,rate,t,name=events.get(timeout=.1)
             except queue.Empty:continue
@@ -304,19 +308,23 @@ def listen(app):
             loud=voice and (owner is None or rms>=max(70,min(noise*1.35,noise+450)))
             x['quiet']=0 if loud else x['quiet']+1
             x['voice_blocks'].append(loud)
-            if owner is None or name==owner:
+            if True:
                 if not loud:x['floor']=.98*x['floor']+.02*rms
                 x['history'].append((t,data))
                 if x['origin'] is None:x['origin']=t-len(data)/32000
                 result=spotter.feed(x['stream'],data)
-                if not result and owner is None and vosk_model is not None:
+                if result and result[0].startswith('stop_'):
+                    app.stop_everything();seen_stop=app.stop_serial;rearm();continue
+                if not result and vosk_model is not None:
                     try:
                         if x['vosk'] is None:x['vosk']=vosk_stream()
                         rec=x['vosk']
                         final=rec.AcceptWaveform(data)
                         txt=json.loads(rec.Result() if final else rec.PartialResult()).get('text' if final else 'partial','')
+                        if stop_match(txt):
+                            app.stop_everything();seen_stop=app.stop_serial;rearm();continue
                         matched,_=find_computer_wake(txt)
-                        if matched:
+                        if matched and not occupied and owner is None:
                             x['vosk_count']=x['vosk_count']+1 if txt==x['vosk_prev'] else 1
                             if final or x['vosk_count']>=2:
                                 # Route through the conservative fallback path:
@@ -329,10 +337,13 @@ def listen(app):
                         x['vosk_prev']=txt
                     except Exception:
                         logging.exception('Vosk désactivé après erreur');vosk_model=None
+                if occupied:
+                    if result:x['stream']=spotter.stream();x['origin']=None
+                    continue
                 if not result and owner is None:
                     # An independent, cheap local transcription is used only
                     # to find the explicit wake phrase, never for the request.
-                    if not playing and t-x['last_probe']>=(3.0 if vosk_model is not None else 1.8) and sum(x['voice_blocks'])>=8:
+                    if t-x['last_probe']>=(3.0 if vosk_model is not None else 1.8) and sum(x['voice_blocks'])>=8:
                         hist=list(x['history'])[-32:]
                         if len(hist)>=16:
                             try:fallback_jobs.put_nowait((generation,name,hist[0][0],hist[-1][0],b''.join(pcm for ts,pcm in hist)));x['last_probe']=t
@@ -347,10 +358,12 @@ def listen(app):
                             generation+=1;pending=None;owner=name;deadline=now+15
                             x['chunks']=[pcm for ts,pcm in previous];x['first']='fallback';x['cut']=0;x['silence']=min(x['quiet'],7)
                             logging.info('Wake détecté par secours local (%s)',name)
-                            if playing:app.interrupt_audio(name);blocked=False
-                            else:app.events.put(('wake',name))
+                            app.events.put(('wake',name))
                             x['stream']=spotter.stream();x['origin']=None
                     continue
+                if result and owner is not None:
+                    x['stream']=spotter.stream();x['origin']=None
+                    result=None
                 if result:
                     keyword,times=result
                     start=x['origin']+(times[0] if times else 0)-.30
@@ -362,8 +375,7 @@ def listen(app):
                     generation+=1;pending=None
                     x['silence']=0;x['first']=True;owner=name;deadline=now+15
                     logging.info('KWS détecté : Bonjour ordinateur (%s)',name)
-                    if playing:app.interrupt_audio(name);blocked=False
-                    else:app.events.put(('wake',name))
+                    app.events.put(('wake',name))
                     x['stream']=spotter.stream();x['origin']=None
                     continue
             if name!=owner:continue

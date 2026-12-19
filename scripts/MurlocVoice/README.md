@@ -64,3 +64,6 @@ Le VAD est complété après réveil par un seuil de niveau relatif au 20e perce
 
 ### Interrompre la lecture
 Dire « Bonjour ordinateur » pendant la réponse arrête la lecture et vide les phrases en attente ; Sherpa et Vosk restent actifs durant la lecture, sans lancer Base en parallèle. Le lecteur vérifie l’annulation par blocs de 50 ms, hors temps de détection et latence du périphérique. La demande suivante est capturée immédiatement ; si le CLI précédent travaille encore, elle attend sa fin, sans annuler une opération potentiellement en cours. Aucun signal vocal de réveil. Pas d’annulation d’écho acoustique : risque de faux réveil si les haut-parleurs prononcent le mot-clé. Test unitaire du signal d’arrêt, validation physique à réaliser.
+
+### Commandes de réveil et arrêt
+Large V3 complet utilise maintenant huit threads. « Bonjour ordinateur » déclenche uniquement en veille ; il est ignoré pendant une réponse. « Stop ordinateur » arrête la lecture, invalide les segments audio et les événements de la demande, et demande la terminaison du processus CLI et de ses descendants Windows. Sherpa et Vosk restent actifs durant le calcul distant et la lecture. Les opérations déjà réalisées ne sont pas annulées rétroactivement. Le contrôle de fin de parole adaptatif reste actif.

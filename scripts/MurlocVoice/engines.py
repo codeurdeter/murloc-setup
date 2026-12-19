@@ -3,8 +3,42 @@ import ctypes, json, os, re, subprocess, time, threading, queue, logging
 ROOT=Path(__file__).resolve().parent
 WORK=ROOT/'workspace'; WORK.mkdir(exist_ok=True)
 FLAGS=0x08000000
-def run(args,data=None,timeout=60):
-    return subprocess.run([str(x) for x in args],input=data,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=timeout,creationflags=FLAGS,cwd=WORK)
+class Cancelled(Exception):pass
+
+class TurnCancel:
+    def __init__(self):
+        self.event=threading.Event();self.lock=threading.Lock();self.proc=None
+    def check(self):
+        if self.event.is_set():raise Cancelled('Demande interrompue')
+    def attach(self,proc):
+        with self.lock:
+            self.proc=proc
+            cancelled=self.event.is_set()
+        if cancelled:self._terminate(proc)
+    def cancel(self):
+        self.event.set()
+        with self.lock:proc=self.proc
+        if proc is not None:self._terminate(proc)
+    @staticmethod
+    def _terminate(proc):
+        if proc.poll() is not None:return
+        try:
+            subprocess.run(['taskkill','/PID',str(proc.pid),'/T','/F'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=FLAGS,timeout=10)
+        except Exception:pass
+        if proc.poll() is None:proc.kill()
+
+def run(args,data=None,timeout=60,cancel=None):
+    if cancel is None:
+        return subprocess.run([str(x) for x in args],input=data,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=timeout,creationflags=FLAGS,cwd=WORK)
+    cancel.check()
+    p=subprocess.Popen([str(x) for x in args],stdin=subprocess.PIPE if data is not None else subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,creationflags=FLAGS,cwd=WORK)
+    cancel.attach(p)
+    try:
+        out,err=p.communicate(input=data,timeout=timeout);cancel.check()
+        return subprocess.CompletedProcess(args,p.returncode,out,err)
+    finally:
+        if p.poll() is None:cancel._terminate(p)
+
 def unlocked():
     from ctypes import wintypes
     u=ctypes.WinDLL('user32',use_last_error=True)
@@ -91,10 +125,12 @@ class SpokenChunks:
     def flush(self):
         self._emit(self.buffer);self.buffer=''
 
-def claude_stream(args,data,timeout,on_text):
+def claude_stream(args,data,timeout,on_text,cancel=None):
+    if cancel:cancel.check()
     chunks=SpokenChunks(on_text or (lambda text:None))
     q=queue.Queue();stderr=bytearray();result=None;sid=None;failure=False
     p=subprocess.Popen(args,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,cwd=WORK,creationflags=FLAGS)
+    if cancel:cancel.attach(p)
     def reader():
         try:
             for line in p.stdout:q.put(line)
@@ -111,6 +147,7 @@ def claude_stream(args,data,timeout,on_text):
     try:
         p.stdin.write(data);p.stdin.close()
         while True:
+            if cancel:cancel.check()
             remaining=timeout-(time.monotonic()-start)
             if remaining<=0:raise subprocess.TimeoutExpired(args,timeout)
             try:line=q.get(timeout=remaining)
@@ -134,6 +171,7 @@ def claude_stream(args,data,timeout,on_text):
             elif o.get('type')=='result':
                 result=o.get('result')
                 failure=bool(o.get('is_error')) or o.get('subtype') not in (None,'success')
+        if cancel:cancel.check()
         rc=p.wait(timeout=max(1,timeout-(time.monotonic()-start)))
         if rc or failure or not isinstance(result,str) or not result.strip():
             raise RuntimeError('Claude CLI : '+(str(result or '')+' '+stderr.decode('utf-8','replace'))[-1800:])
@@ -155,13 +193,14 @@ def claude_stream(args,data,timeout,on_text):
         p.stdout.close();p.stderr.close()
         if not p.stdin.closed:p.stdin.close()
 
-def ask(c,prompt,on_text=None,voice_input=True):
+def ask(c,prompt,on_text=None,voice_input=True,cancel=None):
+    if cancel:cancel.check()
     if not unlocked():raise RuntimeError('Session verrouillée : lancement YOLO refusé.')
     args,data,timeout=build(c,prompt,voice_input=voice_input)
     if c['provider']=='claude':
-        answer,sid,spoken=claude_stream(args,data,timeout,on_text)
+        answer,sid,spoken=claude_stream(args,data,timeout,on_text,cancel=cancel)
         return answer,sid,spoken and on_text is not None
-    r=run(args,data,timeout);raw=r.stdout.decode('utf-8','replace')
+    r=run(args,data,timeout,cancel=cancel);raw=r.stdout.decode('utf-8','replace')
     p=c['provider'];sid=c.get('id');answer=None;err=[]
     for o in jsonlines(raw):
         if not isinstance(o,dict):continue

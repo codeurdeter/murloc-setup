@@ -52,6 +52,8 @@ def find_computer_wake(text):
     """Locate a complete explicit wake phrase; never submit the preceding words."""
     m=re.search(r"\bbonjour[\s,.-]+(?:l[’']\s*)?ordinateur\b[\s,.:;!?-]*",text,re.I)
     return (m is not None,text[m.end():].strip() if m else '')
+def stop_match(text):
+    return bool(re.search(r"\bstop[\s,.-]+(?:l[’']\s*)?ordinateur\b",text,re.I))
 def has_end(s):
     return bool(END_RAW.search(s))
 def strip_end(s):

@@ -4,7 +4,7 @@ import sherpa_onnx, sentencepiece
 ROOT=Path(__file__).resolve().parent
 DIR=ROOT/'models'/'kws-fr'
 STEM='epoch-20-avg-2-chunk-16-left-64'
-PHRASES=('bonjour ordinateur','bonjour l ordinateur','bonjour ordinnateur')
+PHRASES=('bonjour ordinateur','bonjour l ordinateur','bonjour ordinnateur','stop ordinateur','stop l ordinateur')
 class WakeSpotter:
     def __init__(self,phrases=PHRASES):
         sp=sentencepiece.SentencePieceProcessor(model_file=str(DIR/'bpe.model'))

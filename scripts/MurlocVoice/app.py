@@ -2,7 +2,7 @@ from pathlib import Path
 import json, queue, threading, time, sys, tkinter as tk, logging
 from tkinter import ttk
 from router import route,context,DEFAULT
-from engines import ask,unlocked
+from engines import ask,unlocked,TurnCancel
 from quotas import get,pick,describe
 from speech import listen,speak,warm_voice
 ROOT=Path(__file__).resolve().parent
@@ -11,7 +11,7 @@ NAMES={'claude':'Claude','codex':'ChatGPT Codex','agy':'Google Gemini'}
 class App:
     def __init__(self):
         self.root=tk.Tk();self.root.title('Murloc Voice');self.root.geometry('760x580');self.root.protocol('WM_DELETE_WINDOW',self.root.iconify)
-        self.on=True;self.speaking=False;self.busy=False;self.closed=False;self.awake=0;self.audio_phase='idle';self.interrupted=False;self.stop_audio=threading.Event();self.deferred=None
+        self.on=True;self.speaking=False;self.busy=False;self.closed=False;self.awake=0;self.audio_phase='idle';self.interrupted=False;self.stop_audio=threading.Event();self.deferred=None;self.turn=None;self.stop_serial=0
         self.selected=None;self.last=None;self.source=None;self.volume=75;self.dictating=False;self.parts=[];self.events=queue.Queue();self.tts=queue.Queue()
         try:self.last=json.loads((ROOT/'last.json').read_text(encoding='utf-8'))
         except Exception:pass
@@ -46,10 +46,13 @@ class App:
     def say(self,s):
         if self.interrupted and not self.busy:self.interrupted=False;self.stop_audio=threading.Event()
         self.write(s);self.state.set('Réponse vocale en cours…');self.speaking=True;self.tts.put((s,self.source,self.volume))
-    def interrupt_audio(self,source):
-        if self.interrupted:return
-        self.interrupted=True;self.stop_audio.set()
-        self.events.put(('barge',source))
+    def stop_everything(self):
+        self.stop_audio.set();self.stop_serial+=1
+        turn=self.turn
+        if turn:
+            turn.event.set()
+            threading.Thread(target=turn.cancel,daemon=True).start()
+        self.events.put(('stop_all',self.stop_serial))
     def voice(self):
         try:warm_voice()
         except Exception:logging.warning('Préchargement Piper indisponible')
@@ -72,19 +75,21 @@ class App:
         if not unlocked():
             logging.info('Envoi bloqué : Windows verrouillé')
             self.say('Windows verrouillé. Déverrouille le PC pour lancer une IA en mode YOLO.');return
-        self.interrupted=False;self.stop_audio=threading.Event();self.busy=True;self.state.set('IA : réflexion en cours…');source=self.source;volume=self.volume
+        self.interrupted=False;self.stop_audio=threading.Event();self.turn=TurnCancel();turn=self.turn;self.busy=True;self.state.set('IA : réflexion en cours…');source=self.source;volume=self.volume
         logging.info('Demande envoyée au routeur')
         def work():
             try:
                 chosen=pick(c)
+                turn.check()
                 if not chosen:raise RuntimeError('Tous les quotas connus sont sous le seuil.')
-                self.events.put(('notice','Envoi à '+NAMES[chosen['provider']]+'.'))
-                answer,sid,streamed=ask(chosen,text,on_text=lambda chunk:self.events.put(('speech_chunk',(chunk,source,volume))),voice_input=source is not None)
-                self.events.put(('answer',(chosen,answer,sid,streamed,source,volume)))
-            except Exception as e:self.events.put(('fail',str(e)))
+                self.events.put(('turn_event',(turn,'notice','Envoi à '+NAMES[chosen['provider']]+'.')))
+                answer,sid,streamed=ask(chosen,text,on_text=lambda chunk:self.events.put(('turn_event',(turn,'speech_chunk',(chunk,source,volume)))) if not turn.event.is_set() else None,voice_input=source is not None,cancel=turn)
+                self.events.put(('turn_event',(turn,'answer',(chosen,answer,sid,streamed,source,volume))))
+            except Exception as e:self.events.put(('turn_event',(turn,'fail',str(e))))
         threading.Thread(target=work,daemon=True).start()
     def handle(self,s):
-        from router import norm,ALIASES,strip_end,has_end
+        from router import norm,ALIASES,strip_end,has_end,stop_match
+        if stop_match(s):self.stop_everything();return
         if self.busy:return
         finished=has_end(s);s=strip_end(s);n=norm(s)
         if n in ('mode dictee','dictee longue'):
@@ -126,18 +131,23 @@ class App:
         while True:
             try:k,v=self.events.get_nowait()
             except queue.Empty:break
-            if k=='barge':
+            if k=='turn_event':
+                turn,k,v=v
+                if turn is not self.turn or turn.event.is_set():continue
+            if k=='stop_all':
+                self.interrupted=True;self.awake=0;self.audio_phase='idle';self.selected=None;self.dictating=False;self.parts=[];self.deferred=None;self.busy=False
+                self.turn=None
                 while True:
                     try:self.tts.get_nowait()
                     except queue.Empty:break
-                self.source=v;self.awake=time.monotonic()+60;self.audio_phase='capture'
-                self.state.set('Écoute active : réponse interrompue')
-                logging.info('Interruption de la réponse vocale par réveil')
+                self.state.set('En attente de Bonjour ordinateur')
+                logging.info('Stop ordinateur : arrêt de la demande et de la voix')
             elif k=='wake':
-                if self.on:
+                if self.on and not self.busy and not self.speaking:
+                    self.interrupted=False
                     self.source=v;self.awake=time.monotonic()+60;self.audio_phase='capture';self.state.set('Écoute active : '+v)
             elif k=='audio_phase':
-                if self.on and (self.interrupted or (not self.busy and not self.speaking)):
+                if self.on and not self.busy and not self.speaking:
                     self.audio_phase=v
                     if v=='idle':self.awake=0;self.selected=None
                     labels={'capture':'Écoute active : parle maintenant','transcribe':'Transcription en cours…','idle':'En attente de Bonjour ordinateur'}
@@ -145,8 +155,7 @@ class App:
             elif k=='heard':
                 if self.on:
                     self.awake=time.monotonic()+60;self.audio_phase='capture';self.state.set('Écoute active : parle maintenant')
-                    if self.busy and self.interrupted:self.deferred=v;self.state.set('Demande prête : IA précédente en cours')
-                    else:self.handle(v)
+                    if not self.busy and not self.interrupted:self.handle(v)
             elif k=='ready':
                 if self.on and not self.awake and not self.busy and not self.speaking:self.state.set('En attente de Bonjour ordinateur')
                 logging.info(v)
