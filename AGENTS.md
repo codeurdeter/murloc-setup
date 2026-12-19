@@ -33,9 +33,10 @@ This file (`C:\Users\basto\AGENTS.md`) is the **single source of truth** shared 
 
 ## Configured MCP Servers & AI CLIs
 
-- **Antigravity (`agy`):** `~/.gemini/config/mcp_config.json`, global rules via `~/.gemini/config/GEMINI.md` → `C:\Users\basto\AGENTS.md`
-- **Claude Code (`claude`):** `~/.claude.json`, global rules via `~/.claude/CLAUDE.md` → `C:\Users\basto\AGENTS.md`
-- **OpenAI Codex (`codex`):** `~/.codex/config.toml`, global rules via `~/.codex/AGENTS.md` (hardlinked to `C:\Users\basto\AGENTS.md`)
+- **Central Hub (`C:\Users\basto\murloc-setup`):** Shared MCP servers live in `mcp.json`, shared custom skills in `skills/<name>/SKILL.md`, and global rules in `AGENTS.md`. Run `uv run --no-project C:\Users\basto\murloc-setup\scripts\sync-ai.py` after adding/removing an MCP server or skill folder to update all tools at once (also syncs Claude Desktop & Cursor if installed, and VS Code with `--vscode`).
+- **Antigravity (`agy`):** `~/.gemini/config/mcp_config.json`, skills via junctions in `~/.gemini/config/skills/`, global rules via `~/.gemini/config/GEMINI.md` → `C:\Users\basto\AGENTS.md`
+- **Claude Code (`claude`):** `~/.claude.json` (`mcpServers`), skills via junctions in `~/.claude/skills/` (preserving `synced/`), global rules via `~/.claude/CLAUDE.md` → `C:\Users\basto\AGENTS.md`
+- **OpenAI Codex (`codex`):** `~/.codex/config.toml` (`[mcp_servers.*]`), skills via junctions in `~/.codex/skills/` (preserving `.system/`), global rules via `~/.codex/AGENTS.md` (hardlinked to `C:\Users\basto\AGENTS.md`)
 - **Installed MCP Server:**
   - `windows-mcp` (v0.9.1) — `C:\Users\basto\.local\bin\windows-mcp.exe serve` (installed via `uv tool install windows-mcp`). The tool venv also has `opencv-python-headless` 5.1.0.95 for DXCam screenshots (missing `cv2` otherwise). For a fresh install use `uv tool install --with opencv-python-headless windows-mcp`.
 

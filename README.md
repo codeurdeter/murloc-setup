@@ -300,26 +300,18 @@ Use it with `wsl -d docker`, and keep that window open while containers are runn
 
 ## 8. AI tools
 
-`windows-mcp` lets the AI CLIs see and control the desktop:
+Install `windows-mcp` (with `opencv-python-headless` for fast screenshots), configure silent GitHub auth for Git, and run [`scripts/sync-ai.py`](./scripts/sync-ai.py) to wire up [`AGENTS.md`](./AGENTS.md), [`mcp.json`](./mcp.json), and [`skills/`](./skills) across **Antigravity**, **Claude Code**, and **Codex** (plus Claude Desktop / Cursor if installed):
 
 ```powershell
-uv tool install windows-mcp
+gh auth login
+gh auth setup-git --hostname github.com
+uv tool install --with opencv-python-headless windows-mcp
 uv tool update-shell
-claude mcp add -s user windows-mcp -- "$HOME\.local\bin\windows-mcp.exe" serve
-codex mcp add windows-mcp -- "$HOME\.local\bin\windows-mcp.exe" serve
+uv run --no-project .\scripts\sync-ai.py
 ```
 
-For Antigravity, put this in `%USERPROFILE%\.gemini\config\mcp_config.json`:
-
-```json
-{
-  "mcpServers": {
-    "windows-mcp": { "command": "windows-mcp", "args": ["serve"] }
-  }
-}
-```
-
-**Shared rules:** copy [`AGENTS.md`](./AGENTS.md) to `%USERPROFILE%\AGENTS.md`, then make each CLI's global rules file point to it.
+- **Add or edit an MCP server:** edit [`mcp.json`](./mcp.json) (supports `~/` paths and `${ENV_VAR}` placeholders so secrets stay out of Git), then re-run `uv run --no-project .\scripts\sync-ai.py`.
+- **Add a shared skill:** create `skills/<skill-name>/SKILL.md`, then run `uv run --no-project .\scripts\sync-ai.py` once to create the directory junctions. Subsequent edits inside that skill apply live across all CLIs and IDE extensions.
 
 ## 9. Browser
 

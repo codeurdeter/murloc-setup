@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "windows-mcp": {
+      "command": "~/.local/bin/windows-mcp.exe",
+      "args": ["serve"]
+    }
+  }
+}
